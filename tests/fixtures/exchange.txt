@@ -1,0 +1,14 @@
+# Примеры тел TCP-кадров. Дельты ниже — отдельные примеры, не единый матч.
+hello = HELLO 1 "Tester"
+welcome = WELCOME 1 1
+list_rooms = LIST_ROOMS
+create_room = CREATE_ROOM
+ready = READY 1
+input = INPUT 1 right
+empty_tick = MATCH_DELTA 1 1 1 59900 0 1 "A" 1 0 0 0 2 "B" 2 19 14 0
+one_cell = MATCH_DELTA 1 1 2 59800 1 1 0 1 1 "A" 1 1 0 1 2 "B" 2 19 14 0
+two_cells = MATCH_DELTA 1 1 3 59700 2 2 0 1 18 14 2 1 "A" 1 2 0 2 2 "B" 2 18 14 1
+repaint = MATCH_DELTA 1 1 20 58000 1 3 0 1 1 "A" 1 3 0 6 2 "B" 2 4 0 4
+draw = MATCH_RESULT 1 1 599 timeout 0 1 1 "A" 1 0 0 0 2 "B" 2 19 14 0
+full_room_error = ERROR ROOM_FULL "Room has two players"
+lobby_input_error = ERROR BAD_STATE "INPUT/SYNC requires an active match"

@@ -26,3 +26,5 @@ cmake --build build --config Debug
 ```
 
 Сервер принимает TCP-подключение, консоль выводит его ответ.
+
+[Протокол обмена](docs/protocol.md).
