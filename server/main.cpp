@@ -1,5 +1,8 @@
 #include "socket.hpp"
+#include "protocol.hpp"
+#include <iomanip>
 #include <iostream>
+#include <sstream>
 using namespace std;
 
 int main(int argc, char *argv[]) {
@@ -17,9 +20,33 @@ int main(int argc, char *argv[]) {
             for (;;) {
                 SOCKET client = accept(listener, nullptr, nullptr);
                 if (client == INVALID_SOCKET) throw net::failure("accept");
-                // Первый каркас проверяет подключение и передачу короткого ответа.
-                string response = "Paint the Floor\n";
-                send(client, response.data(), static_cast<int>(response.size()), 0);
+                try {
+                    wire::Decoder decoder;
+                    string message;
+                    // Чтение продолжается до получения полного кадра.
+                    while (!decoder.next(message)) {
+                        char buffer[8192];
+                        int count = recv(client, buffer, sizeof(buffer), 0);
+                        if (count <= 0) throw runtime_error("Connection closed during HELLO");
+                        decoder.append(buffer, static_cast<size_t>(count));
+                    }
+                    istringstream input(message);
+                    string type, name;
+                    int version = 0;
+                    bool valid = bool(input >> type >> version >> quoted(name));
+                    string response = valid && type == "HELLO" && version == 1 && !name.empty()
+                        ? "WELCOME 1 1" : "ERROR BAD_REQUEST \"Expected HELLO 1 name\"";
+                    string bytes = wire::frame(response);
+                    size_t offset = 0;
+                    while (offset < bytes.size()) {
+                        int count = send(client, bytes.data() + offset,
+                                         static_cast<int>(bytes.size() - offset), 0);
+                        if (count <= 0) throw net::failure("send");
+                        offset += static_cast<size_t>(count);
+                    }
+                } catch (const exception &error) {
+                    cerr << error.what() << '\n';
+                }
                 closesocket(client);
             }
         } catch (...) {
