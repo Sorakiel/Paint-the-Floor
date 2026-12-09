@@ -1,6 +1,6 @@
 find_package(SFML 2.6 CONFIG REQUIRED COMPONENTS graphics window system)
 
-add_executable(paint_client main.cpp connection.cpp screens.cpp)
+add_executable(paint_client main.cpp connection.cpp session.cpp screens.cpp)
 target_compile_features(paint_client PRIVATE cxx_std_17)
 target_link_libraries(paint_client PRIVATE sfml-graphics sfml-window sfml-system)
 set_target_properties(paint_client PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
