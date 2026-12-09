@@ -9,6 +9,9 @@ target_link_libraries(paint_socket INTERFACE ws2_32)
 
 option(PAINT_BUILD_CLIENT "Build the SFML graphical client" OFF)
 if(PAINT_BUILD_CLIENT)
+    if(BUILD_TESTING)
+        enable_testing()
+    endif()
     add_subdirectory(client)
 endif()
 

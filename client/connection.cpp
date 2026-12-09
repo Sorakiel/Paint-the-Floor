@@ -60,38 +60,4 @@ int readWelcome(const std::string& body) {
     return id;
 }
 
-void MockTransport::open(const Endpoint&) {
-    close();
-    connected_ = true;
-}
-
-void MockTransport::send(const std::string& body) {
-    if (!connected_) throw std::runtime_error("Соединение закрыто.");
-    if (reply_) throw std::logic_error("Previous mock reply is still pending");
-
-    std::istringstream input(body);
-    std::string type, version, nickname;
-    if (!(input >> type >> version >> std::quoted(nickname)) || !(input >> std::ws).eof() ||
-        type != "HELLO" || !validNickname(nickname))
-        reply_ = R"(ERROR BAD_REQUEST "Expected HELLO 1 name")";
-    else if (greeted_)
-        reply_ = R"(ERROR BAD_STATE "HELLO already received")";
-    else if (version != "1")
-        reply_ = R"(ERROR VERSION "Expected version 1")";
-    else {
-        greeted_ = true;
-        reply_ = "WELCOME 1 1";
-    }
-}
-
-std::optional<std::string> MockTransport::poll() {
-    return std::exchange(reply_, std::nullopt);
-}
-
-void MockTransport::close() {
-    connected_ = false;
-    greeted_ = false;
-    reply_.reset();
-}
-
 } // namespace client
