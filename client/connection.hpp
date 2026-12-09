@@ -25,17 +25,4 @@ public:
     virtual void close() = 0;
 };
 
-class MockTransport final : public Transport {
-public:
-    void open(const Endpoint& endpoint) override;
-    void send(const std::string& body) override;
-    std::optional<std::string> poll() override;
-    void close() override;
-
-private:
-    bool connected_ = false;
-    bool greeted_ = false;
-    std::optional<std::string> reply_;
-};
-
 } // namespace client
