@@ -1,60 +1,202 @@
+#include "lobby.hpp"
 #include "socket.hpp"
-#include "protocol.hpp"
-#include <iomanip>
+#include <csignal>
 #include <iostream>
-#include <sstream>
+#include <map>
+
 using namespace std;
 
+namespace {
+volatile sig_atomic_t running = 1;
+void stop(int) {
+    running = 0;
+}
+// Данные одного подключения. Игровая сессия хранится отдельно в Lobby.
+struct Peer {
+    SOCKET socket;
+    wire::Decoder input;
+    wire::Outbox output;
+    bool dead = false;
+    game::Clock::time_point accepted = game::Clock::now(), frame_started = accepted;
+    explicit Peer(SOCKET handle) : socket(handle) {}
+};
+// Читаем доступные байты. Неполные сообщения остаются в буфере подключения.
+void receive_data(Peer &peer, game::Clock::time_point now) {
+    char buffer[8192];
+    int size = recv(peer.socket, buffer, sizeof(buffer), 0);
+    if (size == 0)
+        peer.dead = true;
+    else if (size < 0) {
+        int error = WSAGetLastError();
+        if (error != WSAEWOULDBLOCK && error != WSAEINTR)
+            peer.dead = true;
+    } else {
+        if (!peer.input.pending())
+            peer.frame_started = now;
+        try {
+            peer.input.append(buffer, static_cast<size_t>(size));
+        } catch (const exception &) {
+            peer.dead = true;
+        }
+    }
+}
+
+// За один проход отправляем доступную часть очереди; остаток уйдёт позже.
+void send_pending(Peer &peer) {
+    int sent = send(peer.socket, peer.output.data(), static_cast<int>(peer.output.size()), 0);
+    if (sent > 0)
+        peer.output.consume(static_cast<size_t>(sent));
+    else {
+        int error = WSAGetLastError();
+        if (sent == 0 || (error != WSAEWOULDBLOCK && error != WSAEINTR))
+            peer.dead = true;
+    }
+}
+
+int run(const char *port, const char *address, const string &scores_file, int duration) {
+    net::Runtime runtime;
+    storage::Scores scores(scores_file);
+    auto listener = net::open_tcp(address, port, true);
+    map<int, Peer> peers;
+    // Явно закрываем дескрипторы и при штатном выходе, и при исключении.
+    auto close_sockets = [&] {
+        for (auto &[id, peer] : peers)
+            closesocket(peer.socket);
+        closesocket(listener);
+    };
+    try {
+        net::nonblocking(listener);
+        int next_id = 1;
+        auto send_message = [&](int player_id, const string &message) {
+            auto it = peers.find(player_id);
+            if (it != peers.end() && !it->second.dead && !it->second.output.push(message))
+                it->second.dead = true;
+        };
+        app::Lobby lobby(scores, send_message, duration);
+        signal(SIGINT, stop);
+        signal(SIGTERM, stop);
+        cout << "Listening on " << address << ':' << port << ", scores " << scores_file << endl;
+        while (running) {
+            fd_set reads, writes;
+            FD_ZERO(&reads);
+            FD_ZERO(&writes);
+            FD_SET(listener, &reads);
+            for (auto &entry : peers) {
+                auto &peer = entry.second;
+                FD_SET(peer.socket, &reads);
+                if (!peer.output.empty())
+                    FD_SET(peer.socket, &writes);
+            }
+            timeval wait{0, 10000};
+            // Winsock не использует первый аргумент select.
+            int result = select(0, &reads, &writes, nullptr, &wait);
+            if (result < 0) {
+                if (WSAGetLastError() == WSAEINTR)
+                    continue;
+                throw net::failure("select");
+            }
+            auto now = game::Clock::now();
+            // Сначала выполняем наступившие тики: новый ввод не должен менять прошлые шаги.
+            lobby.tick(now);
+            if (FD_ISSET(listener, &reads)) {
+                // Ограничиваем число подключений за проход, чтобы не задерживать игровые тики.
+                for (int i = 0; i < 8; ++i) {
+                    SOCKET socket = accept(listener, nullptr, nullptr);
+                    if (socket == INVALID_SOCKET) {
+                        int error = WSAGetLastError();
+                        if (error == WSAEWOULDBLOCK || error == WSAEINTR)
+                            break;
+                        throw net::failure("accept");
+                    }
+                    if (peers.size() >= FD_SETSIZE - 1) {
+                        closesocket(socket);
+                        continue;
+                    }
+                    int player_id = next_id++;
+                    // После вставки дескриптор входит в общий список закрытия.
+                    try {
+                        peers.emplace(player_id, Peer(socket));
+                    } catch (...) {
+                        closesocket(socket);
+                        throw;
+                    }
+                    net::nonblocking(socket);
+                    lobby.connect(player_id);
+                }
+            }
+            for (auto &entry : peers) {
+                int player_id = entry.first;
+                auto &peer = entry.second;
+                if (peer.dead)
+                    continue;
+                if ((!lobby.greeted(player_id) && now - peer.accepted > chrono::seconds(10)) ||
+                    (peer.input.pending() && now - peer.frame_started > chrono::seconds(10))) {
+                    peer.dead = true;
+                    continue;
+                }
+                // Повреждённый кадр отключает только его отправителя. Ошибка файла рейтинга
+                // прерывает сервер.
+                if (FD_ISSET(peer.socket, &reads))
+                    receive_data(peer, now);
+                for (int i = 0; i < 32 && !peer.dead; ++i) {
+                    string message;
+                    try {
+                        if (!peer.input.next(message))
+                            break;
+                        peer.frame_started = now;
+                    } catch (const exception &) {
+                        peer.dead = true;
+                        break;
+                    }
+                    lobby.message(player_id, message, now);
+                }
+                if (!peer.dead && !peer.output.empty() && FD_ISSET(peer.socket, &writes))
+                    send_pending(peer);
+            }
+            // Сообщение о разрыве может переполнить очередь второго игрока.
+            // Повторяем обход, пока все отмеченные соединения не будут закрыты.
+            bool changed;
+            do {
+                changed = false;
+                for (auto it = peers.begin(); it != peers.end();) {
+                    if (it->second.dead) {
+                        lobby.disconnect(it->first);
+                        closesocket(it->second.socket);
+                        it = peers.erase(it);
+                        changed = true;
+                    } else
+                        ++it;
+                }
+            } while (changed);
+        }
+    } catch (...) {
+        close_sockets();
+        throw;
+    }
+    close_sockets();
+    return 0;
+}
+}
 int main(int argc, char *argv[]) {
-    if (argc > 3) {
-        cerr << "Usage: paint_server [port] [bind-address]\n";
+    if (argc > 5) {
+        cerr << "Usage: paint_server [port] [bind-address] [scores-file] [round-ms]\n";
         return 2;
     }
-    const char *port = argc > 1 ? argv[1] : "54000";
-    const char *address = argc > 2 ? argv[2] : "0.0.0.0";
     try {
-        net::Runtime runtime;
-        SOCKET listener = net::open_tcp(address, port, true);
-        cout << "Listening on " << address << ':' << port << endl;
-        try {
-            for (;;) {
-                SOCKET client = accept(listener, nullptr, nullptr);
-                if (client == INVALID_SOCKET) throw net::failure("accept");
-                try {
-                    wire::Decoder decoder;
-                    string message;
-                    // Чтение продолжается до получения полного кадра.
-                    while (!decoder.next(message)) {
-                        char buffer[8192];
-                        int count = recv(client, buffer, sizeof(buffer), 0);
-                        if (count <= 0) throw runtime_error("Connection closed during HELLO");
-                        decoder.append(buffer, static_cast<size_t>(count));
-                    }
-                    istringstream input(message);
-                    string type, name;
-                    int version = 0;
-                    bool valid = bool(input >> type >> version >> quoted(name));
-                    string response = valid && type == "HELLO" && version == 1 && !name.empty()
-                        ? "WELCOME 1 1" : "ERROR BAD_REQUEST \"Expected HELLO 1 name\"";
-                    string bytes = wire::frame(response);
-                    size_t offset = 0;
-                    while (offset < bytes.size()) {
-                        int count = send(client, bytes.data() + offset,
-                                         static_cast<int>(bytes.size() - offset), 0);
-                        if (count <= 0) throw net::failure("send");
-                        offset += static_cast<size_t>(count);
-                    }
-                } catch (const exception &error) {
-                    cerr << error.what() << '\n';
-                }
-                closesocket(client);
-            }
-        } catch (...) {
-            closesocket(listener);
-            throw;
+        int duration = 60000;
+        if (argc > 4) {
+            string value = argv[4];
+            size_t end = 0;
+            duration = stoi(value, &end);
+            if (end != value.size() || duration < 200 || duration > 60000)
+                throw runtime_error("round-ms must be 200..60000");
         }
-    } catch (const exception &error) {
-        cerr << error.what() << '\n';
+        const char *port = argc > 1 ? argv[1] : "54000";
+        const char *address = argc > 2 ? argv[2] : "0.0.0.0";
+        const char *scores_file = argc > 3 ? argv[3] : "scores.txt";
+        return run(port, address, scores_file, duration);
+    } catch (const exception &e) {
+        cerr << e.what() << '\n';
         return 1;
     }
 }
