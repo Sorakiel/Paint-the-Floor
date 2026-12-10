@@ -10,6 +10,7 @@
 ## Сборка на Windows
 
 Нужны компилятор MSVC или MinGW с C++17 и CMake 3.20+.
+Python 3.8+ нужен только для включённых проверок.
 
 В PowerShell из каталога проекта:
 
@@ -19,6 +20,18 @@ cmake --build build --config Debug
 ```
 
 Сеть использует только системный Winsock и библиотеку `ws2_32`.
+
+## Вспомогательные проверки
+
+Включите и запустите тесты:
+
+```powershell
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --config Debug
+ctest --test-dir build -C Debug --output-on-failure
+```
+
+Вернуть сборку без тестов можно через `-DBUILD_TESTING=OFF`.
 
 ## Запуск
 

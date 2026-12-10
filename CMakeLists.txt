@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(PaintTheFloor LANGUAGES CXX)
 
-
 find_package(Threads REQUIRED)
+option(BUILD_TESTING "Собирать вспомогательные проверки (нужен Python)" OFF)
+include(CTest)
 
 add_library(paint_socket INTERFACE)
 target_compile_features(paint_socket INTERFACE cxx_std_17)
@@ -23,3 +24,11 @@ target_link_libraries(paint_server PRIVATE paint_socket)
 add_executable(paint_console server/console.cpp)
 target_link_libraries(paint_console PRIVATE paint_socket Threads::Threads)
 
+if(BUILD_TESTING)
+    add_executable(paint_tests tests/unit.cpp)
+    target_include_directories(paint_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(paint_tests PRIVATE paint_socket)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME core COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_core.py $<TARGET_FILE:paint_tests>)
+    set_tests_properties(core PROPERTIES TIMEOUT 45)
+endif()
