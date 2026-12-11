@@ -387,7 +387,7 @@ void drawScreen(sf::RenderWindow& w, const sf::Font& f, const ViewState& v, cons
     box(w, {44, 37, 10, 10}, mint);
     box(w, {56, 37, 10, 10}, ink);
     label(w, f, L"Paint the Floor", 80, 18, 22, ink, true);
-    label(w, f, L"Локальная заглушка", 710, 24, 16, muted);
+    label(w, f, displayText(s.status()), 590, 24, 16, muted, false, 300);
     box(w, {44, 69, 840, 1}, line);
     switch (v.screen) {
         case Screen::Connect:

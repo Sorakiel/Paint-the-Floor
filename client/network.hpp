@@ -1,0 +1,22 @@
+#pragma once
+#include "connection.hpp"
+#include <memory>
+
+namespace client {
+class Network final : public Transport {
+public:
+    Network();
+    ~Network() override;
+    void open(const Endpoint&) override;
+    void openSecure(const Endpoint&) override;
+    void send(const std::string&) override;
+    std::optional<std::string> poll() override;
+    void close() override;
+    std::string status() const override;
+
+private:
+    struct Link;
+    std::unique_ptr<Link> link_;
+    void start(const Endpoint&, bool secure);
+};
+}

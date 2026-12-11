@@ -29,8 +29,9 @@ if(MSVC)
     target_compile_options(paint_client_session PUBLIC /utf-8)
 endif()
 
-add_executable(paint_client main.cpp screens.cpp)
-target_link_libraries(paint_client PRIVATE paint_client_session sfml-graphics sfml-window sfml-system)
+include(tls.cmake)
+add_executable(paint_client main.cpp screens.cpp network.cpp tls.cpp)
+target_link_libraries(paint_client PRIVATE paint_client_session paint_socket MbedTLS::mbedtls sfml-graphics sfml-window sfml-system)
 set_target_properties(paint_client PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
 get_target_property(sfml_window_type sfml-window TYPE)

@@ -55,6 +55,7 @@ public:
 
     void connect(const Endpoint& endpoint, const std::string& nickname);
     void disconnect();
+    std::string status() const { return transport_.status(); }
     void poll();
     void refreshRooms();
     void createRoom();

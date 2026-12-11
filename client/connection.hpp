@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <stdexcept>
 
 namespace client {
 
@@ -20,6 +21,8 @@ class Transport {
 public:
     virtual ~Transport() = default;
     virtual void open(const Endpoint& endpoint) = 0;
+    virtual void openSecure(const Endpoint&) { throw std::runtime_error("TLS недоступен."); }
+    virtual std::string status() const { return "Локальная игра"; }
     virtual void send(const std::string& body) = 0;
     virtual std::optional<std::string> poll() = 0;
     virtual void close() = 0;

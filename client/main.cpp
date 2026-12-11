@@ -1,3 +1,4 @@
+#include "network.hpp"
 #include "mock_transport.hpp"
 #include "screens.hpp"
 
@@ -339,7 +340,7 @@ private:
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     sf::Font font;
     if (!loadFont(font)) {
         std::cerr << "Could not load a system font for the client window.\n";
@@ -348,7 +349,9 @@ int main() {
     sf::RenderWindow window(sf::VideoMode(928, 608), "Paint the Floor",
                             sf::Style::Titlebar | sf::Style::Close);
     window.setFramerateLimit(60);
-    client::MockTransport transport;
+    client::MockTransport mock;
+    client::Network network;
+    client::Transport& transport = argc == 2 && std::string(argv[1]) == "--mock" ? static_cast<client::Transport&>(mock) : network;
     ClientWindow app(transport);
     app.run(window, font);
 }
