@@ -110,15 +110,11 @@ private:
     void followSession() {
         if (previous_ == session_.phase)
             return;
-        if (previous_ == Phase::Room || session_.phase == Phase::Offline)
-            view_.roomChat.clear();
-        if (session_.phase == Phase::Offline)
-            view_.lobbyChat.clear();
         if (session_.phase == Phase::Lobby)
             view_.page = 0;
         previous_ = session_.phase;
         held_.clear();
-        page(home(previous_));
+        page(session_.spectator && previous_ == Phase::Match ? Screen::Watch : home(previous_));
     }
 
     void back() {
@@ -128,6 +124,7 @@ private:
                 break;
             case Screen::Room:
             case Screen::Match:
+            case Screen::Watch:
                 session_.leaveRoom();
                 break;
             case Screen::Result:
@@ -146,10 +143,7 @@ private:
     void post() {
         if (view_.draft.isEmpty())
             return;
-        auto& history = session_.phase == Phase::Room ? view_.roomChat : view_.lobbyChat;
-        history.push_back(view_.fields[Nickname] + L": " + view_.draft);
-        if (history.size() > 12)
-            history.erase(history.begin());
+        session_.post(utf8(view_.draft));
         view_.draft.clear();
         view_.selectAll = false;
         view_.focus = 0;
@@ -160,15 +154,20 @@ private:
             view_.notice = L"Заполните логин и пароль.";
             return;
         }
+        try {
+            const auto endpoint = parseEndpoint(utf8(view_.fields[Host]), utf8(view_.fields[Port]));
+            session_.authenticate(endpoint, utf8(view_.login), utf8(view_.password), view_.registration);
+        } catch (const std::invalid_argument& e) {
+            session_.error = e.what();
+        }
         view_.password.clear();
-        view_.notice = view_.registration ? L"Предпросмотр регистрации завершён. Данные не отправлялись."
-                                          : L"Предпросмотр входа завершён. Данные не отправлялись.";
     }
 
     void act(const Button& button) {
         if (!button.enabled)
             return;
         session_.error.clear();
+        session_.newAward.clear();
         view_.notice.clear();
         switch (button.action) {
             case Action::Connect:
@@ -201,11 +200,17 @@ private:
                 session_.refreshRooms();
                 break;
             case Action::Prev:
-                --view_.page;
+                if (view_.screen == Screen::Achievements)
+                    --view_.awardPage;
+                else
+                    --view_.page;
                 view_.focus = 0;
                 break;
             case Action::Next:
-                ++view_.page;
+                if (view_.screen == Screen::Achievements)
+                    ++view_.awardPage;
+                else
+                    ++view_.page;
                 view_.focus = 0;
                 break;
             case Action::Scores:
@@ -219,10 +224,12 @@ private:
                 post();
                 break;
             case Action::Watch:
-                view_.watchRoom = button.room;
-                page(Screen::Watch);
+                session_.watch(button.room);
                 break;
             case Action::Achievements:
+                view_.awardPage = 0;
+                session_.newAward.clear();
+                session_.requestAwards();
                 page(Screen::Achievements);
                 break;
             case Action::Account:

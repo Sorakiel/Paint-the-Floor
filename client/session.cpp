@@ -29,6 +29,13 @@ void Session::disconnect() {
     phase = Phase::Offline;
     playerId = roomId = sequence_ = 0;
     roomPending = scoresPending = syncing_ = false;
+    watchPending_ = 0;
+    spectator = authenticated = awardsPending = false;
+    lobbyChat.clear();
+    roomChat.clear();
+    awards.clear();
+    newAward.clear();
+    nickname.clear();
     rooms.clear();
     members.clear();
     scores.clear();
@@ -41,12 +48,56 @@ void Session::connect(const Endpoint& endpoint, const std::string& nickname) {
     disconnect();
     const auto hello = makeHello(nickname);
     try {
+        this->nickname = nickname;
         transport_.open(endpoint);
         phase = Phase::Connecting;
         send(hello);
     } catch (const std::exception& e) {
         disconnect();
         error = e.what();
+    }
+}
+
+void Session::authenticate(const Endpoint& endpoint, const std::string& login,
+                           const std::string& password, bool signup) {
+    disconnect();
+    try {
+        makeHello(login);
+        if (password.empty() || password.size() > 256 || password.find_first_of("\r\n") != std::string::npos)
+            throw std::invalid_argument("Введите пароль длиной до 256 байт.");
+        transport_.openSecure(endpoint);
+        nickname = login;
+        phase = Phase::Connecting;
+        authenticated = true;
+        std::ostringstream command;
+        command << (signup ? "REGISTER 1 " : "LOGIN 1 ") << std::quoted(login) << ' ' << std::quoted(password);
+        send(command.str());
+    } catch (const std::exception& e) {
+        disconnect();
+        error = e.what();
+    }
+}
+
+void Session::watch(int id) {
+    if (phase != Phase::Lobby || roomPending || id <= 0)
+        return;
+    watchPending_ = id;
+    roomCommand("WATCH " + std::to_string(id));
+}
+
+void Session::post(const std::string& message) {
+    if ((phase != Phase::Lobby && phase != Phase::Room) || message.empty() || message.size() > 640 ||
+        message.find_first_of("\r\n") != std::string::npos)
+        return;
+    std::ostringstream out;
+    out << "CHAT " << roomId << ' ' << std::quoted(message);
+    send(out.str());
+}
+
+void Session::requestAwards() {
+    if (phase == Phase::Lobby && !awardsPending) {
+        awardsPending = true;
+        send("ACHIEVEMENTS");
     }
 }
 
@@ -63,6 +114,8 @@ void Session::poll() {
     if (phase == Phase::Offline)
         return;
     try {
+        if (syncing_ && std::chrono::steady_clock::now() >= syncDeadline_)
+            throw std::runtime_error("Сервер не прислал снимок поля.");
         for (int i = 0; i < 64 && phase != Phase::Offline; ++i) {
             auto msg = transport_.poll();
             if (!msg)
@@ -77,6 +130,9 @@ void Session::poll() {
 
 void Session::lobby() {
     phase = Phase::Lobby;
+    spectator = false;
+    roomChat.clear();
+    watchPending_ = 0;
     roomId = 0;
     members.clear();
     roomPending = syncing_ = false;
@@ -135,7 +191,7 @@ void Session::requestScores() {
 }
 
 void Session::move(const std::string& direction) {
-    if (phase != Phase::Match || roomPending || direction_ == direction)
+    if (phase != Phase::Match || spectator || roomPending || direction_ == direction)
         return;
     direction_ = direction;
     send("INPUT " + std::to_string(++sequence_) + " " + direction);
@@ -150,13 +206,47 @@ void Session::receive(const std::string& body) {
         in.end();
         if (phase == Phase::Connecting)
             disconnect();
-        roomPending = scoresPending = syncing_ = false;
-        error = code + ": " + detail;
+        roomPending = scoresPending = syncing_ = awardsPending = false;
+        watchPending_ = 0;
+        error = code == "UNKNOWN_TYPE" ? "Сервер пока не поддерживает эту функцию." : code + ": " + detail;
         return;
     }
     if (phase == Phase::Connecting) {
         playerId = readWelcome(body);
         lobby();
+        return;
+    }
+    if (type == "CHAT") {
+        int room = in.number();
+        auto author = in.text();
+        auto message = in.text();
+        in.end();
+        if (room != roomId || (room == 0 && phase != Phase::Lobby) ||
+            author.size() > 24 || message.size() > 640)
+            return;
+        auto& history = room ? roomChat : lobbyChat;
+        history.push_back(author + ": " + message);
+        if (history.size() > 32)
+            history.erase(history.begin());
+        return;
+    }
+    if (type == "ACHIEVEMENTS_RESULT" || type == "ACHIEVEMENT") {
+        const bool update = type == "ACHIEVEMENT";
+        const int count = update ? 1 : in.number(0, 64);
+        if (!update) {
+            awards.clear();
+            awardsPending = false;
+        }
+        for (int i = 0; i < count; ++i) {
+            auto name = in.text();
+            requireField(!name.empty() && name.size() <= 256);
+            if (awards.size() < 64 && std::find(awards.begin(), awards.end(), name) == awards.end()) {
+                awards.push_back(name);
+                if (update)
+                    newAward = name;
+            }
+        }
+        in.end();
         return;
     }
     if (type == "ROOM_LIST") {
@@ -191,7 +281,7 @@ void Session::receive(const std::string& body) {
     if (type == "ROOM_LEFT") {
         const int room = in.number(1);
         in.end();
-        if (phase == Phase::Room && room == roomId)
+        if ((phase == Phase::Room || spectator) && room == roomId)
             lobby();
         return; // При выходе из матча MATCH_RESULT уже открыл экран итога.
     }
@@ -212,12 +302,13 @@ void Session::receive(const std::string& body) {
     const int room = in.number(1);
     const auto id = in.matchId();
     const int tick = in.number();
-    if (room != roomId)
+    const bool enteringWatch = phase == Phase::Lobby && type == "MATCH_SNAPSHOT" && room == watchPending_;
+    if (!enteringWatch && room != roomId)
         return;
     if (type == "MATCH_START") {
         if (phase != Phase::Room)
             return;
-    } else if (phase != Phase::Match || id != match.id || tick < match.tick)
+    } else if (!enteringWatch && (phase != Phase::Match || id != match.id || tick < match.tick))
         return;
 
     if (type == "MATCH_START" || type == "MATCH_SNAPSHOT") {
@@ -237,6 +328,12 @@ void Session::receive(const std::string& body) {
         }
         next.players = readPlayers(in);
         in.end();
+        if (enteringWatch) {
+            spectator = true;
+            watchPending_ = 0;
+            roomId = room;
+            roomPending = false;
+        }
         match = std::move(next);
         if (type == "MATCH_START") {
             sequence_ = 0;
@@ -252,6 +349,7 @@ void Session::receive(const std::string& body) {
             return;
         if (tick - match.tick != 1) {
             syncing_ = true;
+            syncDeadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             send("SYNC");
             return;
         }

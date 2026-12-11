@@ -2,6 +2,7 @@
 
 #include "connection.hpp"
 #include <array>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,15 @@ public:
     std::vector<Member> members;
     Match match;
     std::vector<Score> scores;
+    std::vector<std::string> lobbyChat, roomChat, awards;
+    std::string nickname, newAward;
+    bool spectator = false, authenticated = false, awardsPending = false;
+    bool syncing() const { return syncing_; }
+
+    void authenticate(const Endpoint&, const std::string& login, const std::string& password, bool signup);
+    void watch(int id);
+    void post(const std::string& message);
+    void requestAwards();
 
     void connect(const Endpoint& endpoint, const std::string& nickname);
     void disconnect();
@@ -69,6 +79,8 @@ public:
 private:
     Transport& transport_;
     bool syncing_ = false;
+    int watchPending_ = 0;
+    std::chrono::steady_clock::time_point syncDeadline_{};
     int sequence_ = 0;
     std::string direction_ = "stop";
 
