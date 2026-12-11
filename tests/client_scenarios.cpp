@@ -140,6 +140,62 @@ void replayExamples(const Examples& ex) {
     check(s.phase == Phase::Offline && !s.error.empty(), "bad message leaves an actionable error");
 }
 
+void bonusScenarios(const Examples& ex) {
+    Replay wire;
+    Session s(wire);
+    const Endpoint endpoint{"localhost", 54000};
+    s.authenticate(endpoint, "Guest", "demo", false);
+    check(s.phase == Phase::Offline && wire.outgoing.empty(), "never send passwords on plain TCP");
+    s.connect(endpoint, "Guest");
+    wire.incoming.push_back("WELCOME 1 3");
+    s.poll();
+    s.post(R"(Hello "A")");
+    check(wire.outgoing.back() == R"(CHAT 0 "Hello \"A\"")" && s.lobbyChat.empty(),
+          "chat waits for server echo");
+    wire.incoming.push_back(R"(CHAT 0 "A" "Hello")");
+    wire.incoming.push_back(R"(CHAT 1 "B" "Private")");
+    s.poll();
+    check(s.lobbyChat.size() == 1 && s.lobbyChat[0] == "A: Hello", "chat scope");
+    s.requestAwards();
+    check(wire.outgoing.back() == "ACHIEVEMENTS", "request server awards");
+    wire.incoming.push_back(R"(ACHIEVEMENTS_RESULT 1 "First win")");
+    wire.incoming.push_back(R"(ACHIEVEMENT "20 cells")");
+    wire.incoming.push_back(R"(ACHIEVEMENT "20 cells")");
+    s.poll();
+    check(!s.awardsPending && s.awards.size() == 2 && s.newAward == "20 cells", "server award once");
+    s.watch(1);
+    wire.incoming.push_back(R"(ERROR UNKNOWN_TYPE "Unknown command")");
+    s.poll();
+    check(s.phase == Phase::Lobby && !s.roomPending && !s.error.empty(), "v1 server rejects watching");
+    s.watch(1);
+    check(wire.outgoing.back() == "WATCH 1", "watch active room");
+    const auto board = std::string(cellCount, '0');
+    wire.incoming.push_back(snapshot("MATCH_SNAPSHOT", 1, board));
+    wire.incoming.push_back(ex.at("one_cell"));
+    s.poll();
+    check(s.phase == Phase::Match && s.spectator && s.match.cells[1] == 1, "spectator snapshot and delta");
+    auto count = wire.outgoing.size();
+    s.move("right");
+    s.toggleReady();
+    check(wire.outgoing.size() == count, "spectator cannot control players");
+    s.leaveRoom();
+    check(wire.outgoing.back() == "LEAVE_ROOM", "stop watching");
+    wire.incoming.push_back("ROOM_LEFT 1");
+    s.poll();
+    check(!s.spectator && s.phase == Phase::Lobby, "spectator returns to lobby");
+    s.joinRoom(2);
+    wire.incoming.push_back(R"(ROOM_STATE 2 1 3 "Guest" 0)");
+    s.poll();
+    s.post("private");
+    check(wire.outgoing.back() == R"(CHAT 2 "private")", "address chat to current room");
+    wire.incoming.push_back(R"(CHAT 2 "Guest" "private")");
+    wire.incoming.push_back(R"(CHAT 1 "A" "other room")");
+    s.poll();
+    check(s.roomChat.size() == 1 && s.roomChat[0] == "Guest: private", "private room history");
+    s.disconnect();
+    check(s.roomChat.empty() && s.lobbyChat.empty() && s.awards.empty(), "clear on logout");
+}
+
 void localRounds() {
     MockTransport::Clock::time_point now{};
     MockTransport mock([&] { return now; });
@@ -258,7 +314,9 @@ void localRounds() {
 int main(int argc, char** argv) {
     try {
         check(argc == 2, "Pass exchange.txt as the first argument");
-        replayExamples(loadExamples(argv[1]));
+        const auto examples = loadExamples(argv[1]);
+        replayExamples(examples);
+        bonusScenarios(examples);
         localRounds();
         std::cout << "Client scenarios passed\n";
     } catch (const std::exception& e) {
