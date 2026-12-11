@@ -1,6 +1,6 @@
 #include "network.hpp"
 #include "tls.hpp"
-#include "message_reader.hpp"
+#include "datagrams.hpp"
 #include "../server/protocol.hpp"
 
 #include <chrono>
@@ -41,7 +41,7 @@ int checked(int result) {
     }
     throw std::runtime_error("Соединение с сервером потеряно.");
 }
-}
+} // namespace
 
 struct Network::Link {
     net::Runtime runtime;
@@ -50,6 +50,7 @@ struct Network::Link {
     std::future<sockaddr_in> address;
     std::unique_ptr<Tls> tls;
     bool connected = false, ready = false, greeted = false;
+    Datagrams udp;
     wire::Decoder input;
     wire::Outbox output;
     Clock::time_point deadline = Clock::now() + 10s, frameDeadline{};
@@ -113,8 +114,11 @@ struct Network::Link {
         const auto now = Clock::now();
         if ((!greeted && now >= deadline) || (input.pending() && now >= frameDeadline))
             throw std::runtime_error("Время ожидания ответа сервера истекло.");
-        if (!ready && !(ready = connectStep()))
-            return {};
+        if (!ready) {
+            ready = connectStep();
+            if (!ready)
+                return {};
+        }
         for (int i = 0; i < 16 && !output.empty(); ++i) {
             const int len = static_cast<int>(output.size());
             const int n = tls ? tls->write(output.data(), len) : checked(::send(tcp, output.data(), len, 0));
@@ -146,22 +150,52 @@ void Network::start(const Endpoint& endpoint, bool secure) {
     close();
     link_ = std::make_unique<Link>(endpoint, secure);
 }
-void Network::open(const Endpoint& endpoint) { start(endpoint, false); }
-void Network::openSecure(const Endpoint& endpoint) { start(endpoint, true); }
-void Network::close() { link_.reset(); }
+void Network::open(const Endpoint& endpoint) {
+    start(endpoint, false);
+}
+void Network::openSecure(const Endpoint& endpoint) {
+    start(endpoint, true);
+}
+void Network::close() {
+    link_.reset();
+}
 void Network::send(const std::string& body) {
     if (!link_)
         throw std::runtime_error("Нет соединения.");
+    if (body.rfind("INPUT ", 0) == 0 && link_->udp.sendInput(body, link_->output))
+        return;
     link_->queue(body);
 }
 std::optional<std::string> Network::poll() {
-    return link_ ? link_->readFrame() : std::nullopt;
+    if (!link_)
+        return {};
+    if (auto frame = link_->readFrame())
+        return frame;
+    return link_->udp.poll(link_->output);
 }
+void Network::offerUdp(int port, const std::string& token) {
+    link_->udp.bindSession(link_->peer, port, token, link_->output);
+}
+void Network::endMatch() {
+    link_->udp.reset();
+}
+bool Network::needsSnapshot() {
+    return link_ && link_->udp.needsSnapshot();
+}
+void Network::acceptedTick() {
+    link_->udp.acceptedTick();
+}
+
 std::string Network::status() const {
     if (!link_)
         return "Сетевая игра";
     if (!link_->greeted)
         return "Подключение…";
-    return link_->tls ? "TCP · TLS" : "TCP";
+    std::string name = link_->tls ? "TCP · TLS" : "TCP";
+    if (link_->udp.active())
+        name += " + UDP";
+    if (link_->udp.failed())
+        name += " · UDP недоступен";
+    return name;
 }
-}
+} // namespace client

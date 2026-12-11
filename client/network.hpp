@@ -4,19 +4,23 @@
 
 namespace client {
 class Network final : public Transport {
-public:
+  public:
     Network();
     ~Network() override;
     void open(const Endpoint&) override;
     void openSecure(const Endpoint&) override;
+    void offerUdp(int port, const std::string& token) override;
+    void endMatch() override;
+    bool needsSnapshot() override;
+    void acceptedTick() override;
     void send(const std::string&) override;
     std::optional<std::string> poll() override;
     void close() override;
     std::string status() const override;
 
-private:
+  private:
     struct Link;
     std::unique_ptr<Link> link_;
     void start(const Endpoint&, bool secure);
 };
-}
+} // namespace client

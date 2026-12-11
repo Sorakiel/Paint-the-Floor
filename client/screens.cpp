@@ -7,7 +7,9 @@
 
 namespace client {
 
-sf::String displayText(const std::string& text) { return sf::String::fromUtf8(text.begin(), text.end()); }
+sf::String displayText(const std::string& text) {
+    return sf::String::fromUtf8(text.begin(), text.end());
+}
 
 int fieldCount(Screen screen) {
     if (screen == Screen::Connect)
@@ -56,7 +58,9 @@ std::vector<Button> buttons(const ViewState& v, const Session& s) {
                 {{44, 466, 126, 39}, L"Рейтинг", A::Scores},
                 {{184, 466, 104, 39}, L"Чат", A::Chat},
                 {{302, 466, 180, 39}, L"Достижения", A::Achievements},
-                {{710, 466, 174, 39}, s.authenticated ? L"Выйти из аккаунта" : L"Отключиться", A::Disconnect}};
+                {{710, 466, 174, 39},
+                 s.authenticated ? L"Выйти из аккаунта" : L"Отключиться",
+                 A::Disconnect}};
             const int start = std::min(v.page, lastRoomPage(s)) * roomsPerPage;
             for (int i = start; i < int(s.rooms.size()) && i < start + roomsPerPage; ++i) {
                 const auto& r = s.rooms[i];
@@ -86,14 +90,18 @@ std::vector<Button> buttons(const ViewState& v, const Session& s) {
         case Screen::Match:
             return {{{588, 432, 256, 46}, L"Покинуть матч", A::Leave, 0, !s.roomPending}};
         case Screen::Result:
+            if (s.resultOffline)
+                return {{{44, 405, 246, 48}, L"К подключению", A::Disconnect}};
             return {{{44, 405, 184, 48}, L"В лобби", A::Back}, {{246, 405, 164, 48}, L"Рейтинг", A::Scores}};
         case Screen::Scores:
             return {back};
         case Screen::Achievements:
             if (s.awards.size() <= 4)
                 return {back};
-            return {back, {{574, 466, 130, 39}, L"Раньше", A::Prev, 0, v.awardPage > 0},
-                    {{716, 466, 168, 39}, L"Дальше", A::Next, 0, (v.awardPage+1)*4 < int(s.awards.size())}};
+            return {
+                back,
+                {{574, 466, 130, 39}, L"Раньше", A::Prev, 0, v.awardPage > 0},
+                {{716, 466, 168, 39}, L"Дальше", A::Next, 0, (v.awardPage + 1) * 4 < int(s.awards.size())}};
         case Screen::Watch:
             return {{{588, 432, 256, 46}, L"В лобби", A::Leave, 0, !s.roomPending}};
         case Screen::Chat:
@@ -371,12 +379,13 @@ void achievements(sf::RenderTarget& t, const sf::Font& f, const ViewState& v, co
     label(t, f, L"Достижения", 44, 86, 39, ink, true);
     if (s.awardsPending || s.awards.empty()) {
         if (s.error.empty())
-            label(t, f, s.awardsPending ? L"Получение достижений…" : L"Пока нет полученных наград.", 44, 155, 17, muted);
+            label(t, f, s.awardsPending ? L"Получение достижений…" : L"Пока нет полученных наград.", 44, 155,
+                  17, muted);
         return;
     }
     const int first = std::min(v.awardPage, (int(s.awards.size()) - 1) / 4) * 4;
     for (int i = first; i < int(s.awards.size()) && i < first + 4; ++i) {
-        float y = 172.f + (i-first) * 64;
+        float y = 172.f + (i - first) * 64;
         box(t, {44, y, 840, 53}, white);
         label(t, f, displayText(s.awards[i]), 64, y + 11, 19, ink, true, 640);
         label(t, f, L"Получено", 744, y + 13, 16, accent);
@@ -385,7 +394,10 @@ void achievements(sf::RenderTarget& t, const sf::Font& f, const ViewState& v, co
 
 void account(sf::RenderTarget& t, const sf::Font& f, const ViewState& v) {
     label(t, f, v.registration ? L"Регистрация" : L"Вход в аккаунт", 44, 86, 39, ink, true);
-    label(t, f, L"Вход по TLS. Укажите адрес и порт сервера на экране подключения.", 44, 144, 17, muted);
+    label(t, f,
+          L"TLS · " + v.fields[Host] + L":" + v.fields[Port] +
+              L"   ·   Сертификат — PAINT_CA_FILE или paint-ca.pem",
+          44, 144, 16, muted, false, 835);
     field(t, f, v, 0, L"Логин", v.login);
     field(t, f, v, 1, L"Пароль", std::wstring(v.password.getSize(), L'•'));
 }
@@ -399,7 +411,8 @@ void drawScreen(sf::RenderWindow& w, const sf::Font& f, const ViewState& v, cons
     box(w, {44, 37, 10, 10}, mint);
     box(w, {56, 37, 10, 10}, ink);
     label(w, f, L"Paint the Floor", 80, 18, 22, ink, true);
-    label(w, f, displayText(s.syncing() ? "Синхронизация поля…" : s.status()), 590, 24, 16, muted, false, 300);
+    label(w, f, displayText(s.syncing() ? "Синхронизация поля…" : s.status()), 590, 24, 16, muted, false,
+          300);
     box(w, {44, 69, 840, 1}, line);
     switch (v.screen) {
         case Screen::Connect:
@@ -450,11 +463,14 @@ void drawScreen(sf::RenderWindow& w, const sf::Font& f, const ViewState& v, cons
                          std::round(r.top + (r.height - size.height) / 2 - size.top));
         w.draw(text);
     }
-    const float noteY = v.screen == Screen::Connect ? 369.f : 515.f;
+    const bool playing = v.screen == Screen::Match || v.screen == Screen::Watch;
+    const float noteY = v.screen == Screen::Connect ? 369.f : playing ? 484.f : 515.f;
+    const float noteX = playing ? 588.f : 44.f;
+    const float noteWidth = playing ? 300.f : 825.f;
     if (!s.error.empty())
-        label(w, f, displayText(s.error), 44, noteY, 15, warn, false, 825);
+        label(w, f, displayText(s.error), noteX, noteY, 15, warn, false, noteWidth);
     else if (!s.newAward.empty())
-        label(w, f, L"Получено достижение — " + displayText(s.newAward), 44, noteY, 15, accent, true, 820);
+        label(w, f, L"Награда — " + displayText(s.newAward), noteX, noteY, 15, accent, true, noteWidth);
     else
         label(w, f, v.notice, 44, noteY, 15, accent, false, 825);
     box(w, {44, 550, 840, 1}, line);

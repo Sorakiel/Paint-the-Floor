@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 
 namespace {
 using namespace client;
@@ -73,7 +74,7 @@ const char* directionFor(sf::Keyboard::Key key) {
 }
 
 class ClientWindow {
-public:
+  public:
     explicit ClientWindow(Transport& transport) : session_(transport) {}
 
     void run(sf::RenderWindow& window, const sf::Font& font) {
@@ -92,7 +93,7 @@ public:
         session_.disconnect();
     }
 
-private:
+  private:
     Session session_;
     ViewState view_;
     Phase previous_ = Phase::Offline;
@@ -228,7 +229,6 @@ private:
                 break;
             case Action::Achievements:
                 view_.awardPage = 0;
-                session_.newAward.clear();
                 session_.requestAwards();
                 page(Screen::Achievements);
                 break;
@@ -356,9 +356,11 @@ int main(int argc, char** argv) {
     sf::RenderWindow window(sf::VideoMode(928, 608), "Paint the Floor",
                             sf::Style::Titlebar | sf::Style::Close);
     window.setFramerateLimit(60);
-    client::MockTransport mock;
-    client::Network network;
-    client::Transport& transport = argc == 2 && std::string(argv[1]) == "--mock" ? static_cast<client::Transport&>(mock) : network;
-    ClientWindow app(transport);
+    std::unique_ptr<client::Transport> transport;
+    if (argc == 2 && std::string(argv[1]) == "--mock")
+        transport = std::make_unique<client::MockTransport>();
+    else
+        transport = std::make_unique<client::Network>();
+    ClientWindow app(*transport);
     app.run(window, font);
 }
