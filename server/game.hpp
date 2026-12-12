@@ -26,6 +26,7 @@ struct Player {
     int x, y, score = 0;
     string direction = "stop";
     int seq = -1;
+    int repaints = 0;
 };
 
 class Match {
@@ -83,14 +84,10 @@ class Match {
         for (int i = 0; i < 2; ++i) {
             auto &player = players[i];
             int x = player.x, y = player.y;
-            if (player.direction == "up")
-                --y;
-            if (player.direction == "down")
-                ++y;
-            if (player.direction == "left")
-                --x;
-            if (player.direction == "right")
-                ++x;
+            if (player.direction == "up") --y;
+            if (player.direction == "down") ++y;
+            if (player.direction == "left") --x;
+            if (player.direction == "right") ++x;
             if (x < 0 || x >= width || y < 0 || y >= height) {
                 x = player.x;
                 y = player.y;
@@ -107,16 +104,16 @@ class Match {
         vector<Cell> cells;
         for (int i = 0; i < 2; ++i) {
             auto &player = players[i];
-            if (blocked[i] || target[i] == make_pair(player.x, player.y))
-                continue;
+            if (blocked[i] || target[i] == make_pair(player.x, player.y)) continue;
             player.x = target[i].first;
             player.y = target[i].second;
             int &color = board[player.y * width + player.x];
-            if (color == i + 1)
-                continue;
+            if (color == i + 1) continue;
             // При захвате чужой клетки переносим одно очко от прежнего владельца.
-            if (color != 0)
+            if (color != 0) {
                 --players[color - 1].score;
+                ++player.repaints;
+            }
             color = i + 1;
             ++player.score;
             cells.push_back({player.x, player.y, color});
@@ -147,4 +144,4 @@ class Match {
         return out.str();
     }
 };
-}
+} // namespace game

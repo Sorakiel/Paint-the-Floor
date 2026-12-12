@@ -22,8 +22,7 @@ struct RequestError : runtime_error {
         : runtime_error(message), code(error_code) {}
 };
 inline void require(bool condition, const char *code, const char *message) {
-    if (!condition)
-        throw RequestError(code, message);
+    if (!condition) throw RequestError(code, message);
 }
 // Для чисел разрешены только десятичные цифры без знака и дробной части.
 inline int number(istream &in) {
@@ -45,9 +44,10 @@ struct Session {
     string name;
     int room = 0;
     bool ready = false;
+    bool watching = false;
 };
 struct Room {
-    vector<int> players;
+    vector<int> players, viewers;
     unique_ptr<game::Match> match;
 };
 class Lobby {
@@ -57,9 +57,20 @@ class Lobby {
     map<int, Room> rooms_;
     int next_room_ = 1;
     int duration_;
+    function<bool(const string &, const string &, bool)> authenticate_;
+    map<int, bool> secure_;
     void broadcast(const Room &room, const string &message) {
         for (int id : room.players)
             send_(id, message);
+        for (int id : room.viewers)
+            send_(id, message);
+    }
+    void award(int id, const string &name) {
+        if (scores_.award(sessions_.at(id).name, name)) {
+            ostringstream out;
+            out << "ACHIEVEMENT " << quoted(name);
+            send_(id, out.str());
+        }
     }
     void room_state(int id) {
         const auto &room = rooms_.at(id);
@@ -74,21 +85,39 @@ class Lobby {
     // Прерванные матчи не попадают в рейтинг. После финала комната удаляется.
     void finish(int id, const string &reason) {
         auto &room = rooms_.at(id);
-        if (reason == "timeout")
+        if (reason == "timeout") {
             scores_.save(*room.match);
+            for (const auto &player : room.match->players) {
+                int other = room.match->players[0].id == player.id ? 1 : 0;
+                if (player.score > room.match->players[other].score)
+                    award(player.id, "Первая победа");
+                if (player.score >= 20) award(player.id, "20 клеток");
+                if (player.repaints >= 10) award(player.id, "10 перекрасок");
+            }
+        }
         broadcast(room, room.match->result(id, reason));
         for (int player_id : room.players) {
             sessions_.at(player_id).room = 0;
             sessions_.at(player_id).ready = false;
         }
+        for (int viewer : room.viewers) {
+            sessions_.at(viewer).room = 0;
+            sessions_.at(viewer).watching = false;
+        }
         rooms_.erase(id);
     }
     void leave(int player_id, const string &reason) {
         auto &session = sessions_.at(player_id);
-        if (!session.room)
-            return;
+        if (!session.room) return;
         int id = session.room;
         auto &room = rooms_.at(id);
+        if (session.watching) {
+            auto &viewers = room.viewers;
+            viewers.erase(remove(viewers.begin(), viewers.end(), player_id), viewers.end());
+            session.room = 0;
+            session.watching = false;
+            return;
+        }
         if (room.match) {
             finish(id, reason);
             return;
@@ -114,6 +143,24 @@ class Lobby {
         istringstream in(text);
         string type;
         require(bool(in >> type), "BAD_REQUEST", "Empty command");
+        if (type == "REGISTER" || type == "LOGIN") {
+            require(session.name.empty() && secure_[player_id] && bool(authenticate_), "BAD_STATE",
+                    "TLS required");
+            int version = number(in);
+            string name, password;
+            require(bool(in >> quoted(name) >> quoted(password)), "BAD_REQUEST",
+                    "Expected credentials");
+            end_message(in);
+            require(version == 1, "VERSION", "Expected version 1");
+            for (const auto &[id, other] : sessions_)
+                require(other.name != name, "AUTH", "Account already connected");
+            bool accepted = authenticate_(name, password, type == "REGISTER");
+            fill(password.begin(), password.end(), '\0');
+            require(accepted, "AUTH", "Invalid credentials or account exists");
+            session.name = name;
+            send_(player_id, "WELCOME 1 " + to_string(player_id));
+            return;
+        }
         if (type == "HELLO") {
             require(session.name.empty(), "BAD_STATE", "HELLO already received");
             int version = number(in);
@@ -130,7 +177,38 @@ class Lobby {
             return;
         }
         require(!session.name.empty(), "BAD_STATE", "Send HELLO first");
-        if (type == "LIST_ROOMS") {
+        if (type == "CHAT") {
+            int room = number(in);
+            string text;
+            require(bool(in >> quoted(text)), "BAD_REQUEST", "Expected message");
+            end_message(in);
+            require(room == session.room && !text.empty() && text.size() <= 240, "BAD_REQUEST",
+                    "Invalid chat scope or length");
+            ostringstream out;
+            out << "CHAT " << room << ' ' << quoted(session.name) << ' ' << quoted(text);
+            if (room)
+                broadcast(rooms_.at(room), out.str());
+            else
+                for (const auto &[id, other] : sessions_)
+                    if (!other.name.empty() && other.room == 0) send_(id, out.str());
+        } else if (type == "WATCH") {
+            int id = number(in);
+            end_message(in);
+            require(!session.room, "BAD_STATE", "Leave current room first");
+            require(rooms_.count(id) && rooms_.at(id).match, "ROOM_NOT_FOUND", "No active match");
+            session.room = id;
+            session.watching = true;
+            rooms_.at(id).viewers.push_back(player_id);
+            send_(player_id, rooms_.at(id).match->snapshot(id, "MATCH_SNAPSHOT", now));
+        } else if (type == "ACHIEVEMENTS") {
+            end_message(in);
+            auto awards = scores_.awards(session.name);
+            ostringstream out;
+            out << "ACHIEVEMENTS_RESULT " << awards.size();
+            for (const auto &name : awards)
+                out << ' ' << quoted(name);
+            send_(player_id, out.str());
+        } else if (type == "LIST_ROOMS") {
             end_message(in);
             ostringstream out;
             out << "ROOM_LIST " << rooms_.size();
@@ -189,6 +267,7 @@ class Lobby {
                 end_message(in);
                 send_(player_id, match.snapshot(session.room, "MATCH_SNAPSHOT", now));
             } else {
+                require(!session.watching, "BAD_STATE", "Spectators cannot move");
                 int seq = number(in);
                 string direction;
                 require(bool(in >> direction), "BAD_REQUEST", "Expected direction");
@@ -212,17 +291,19 @@ class Lobby {
     }
 
   public:
-    Lobby(storage::Scores &scores, function<void(int, const string &)> send, int duration)
-        : scores_(scores), send_(std::move(send)), duration_(duration) {}
-    void connect(int player_id) {
+    Lobby(storage::Scores &scores, function<void(int, const string &)> send, int duration,
+          function<bool(const string &, const string &, bool)> authenticate = {})
+        : scores_(scores), send_(std::move(send)), duration_(duration),
+          authenticate_(std::move(authenticate)) {}
+    void connect(int player_id, bool secure = false) {
+        secure_[player_id] = secure;
         sessions_.emplace(player_id, Session{});
     }
-    bool greeted(int player_id) const {
-        return !sessions_.at(player_id).name.empty();
-    }
+    bool greeted(int player_id) const { return !sessions_.at(player_id).name.empty(); }
     void disconnect(int player_id) {
         leave(player_id, "disconnect");
         sessions_.erase(player_id);
+        secure_.erase(player_id);
     }
     void message(int player_id, const string &text, game::Clock::time_point now) {
         try {
@@ -237,19 +318,17 @@ class Lobby {
         vector<int> finished;
         for (auto &entry : rooms_) {
             auto &room = entry.second;
-            if (!room.match)
-                continue;
+            if (!room.match) continue;
             auto &match = *room.match;
             // На границе времени раунд уже завершён: новый шаг не выполняется.
             while (match.next_tick <= now && !match.ended(match.next_tick)) {
                 auto cells = match.step();
                 broadcast(room, match.delta(entry.first, cells));
             }
-            if (match.ended(now))
-                finished.push_back(entry.first);
+            if (match.ended(now)) finished.push_back(entry.first);
         }
         for (int id : finished)
             finish(id, "timeout");
     }
 };
-}
+} // namespace app
