@@ -1,3 +1,9 @@
 /build/
 /out/
 scores.txt
+
+*.db
+*.db.tmp
+*.db.bak
+*.key
+*.pem
