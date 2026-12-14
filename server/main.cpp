@@ -1,4 +1,5 @@
 #include "database.hpp"
+#include "datagrams.hpp"
 #include "lobby.hpp"
 #include "socket.hpp"
 #include "tls.hpp"
@@ -87,6 +88,7 @@ int run(const char *port, const char *address, const string &scores_file, int du
         net::nonblocking(tls_listener);
     }
     auto listener = net::open_tcp(address, port, true);
+    net::Datagrams datagrams(address, port);
     map<int, Peer> peers;
     // Явно закрываем дескрипторы и при штатном выходе, и при исключении.
     auto close_sockets = [&] {
@@ -101,7 +103,15 @@ int run(const char *port, const char *address, const string &scores_file, int du
         auto send_message = [&](int player_id, const string &message) {
             auto it = peers.find(player_id);
             if (it == peers.end() || it->second.dead) return;
+            if (message.rfind("MATCH_DELTA ", 0) == 0 &&
+                datagrams.delta(player_id, message, game::Clock::now()))
+                return;
             if (!it->second.output.push(message)) it->second.dead = true;
+            if (message.rfind("MATCH_START ", 0) == 0) {
+                if (!it->second.output.push(datagrams.offer(player_id, it->second.socket, message)))
+                    it->second.dead = true;
+            }
+            if (message.rfind("MATCH_RESULT ", 0) == 0) datagrams.remove(player_id);
         };
         app::Lobby lobby(scores, send_message, duration,
                          [&](const string &name, const string &password, bool signup) {
@@ -132,6 +142,7 @@ int run(const char *port, const char *address, const string &scores_file, int du
             auto now = game::Clock::now();
             // Сначала выполняем наступившие тики: новый ввод не должен менять прошлые шаги.
             lobby.tick(now);
+            datagrams.poll([&](int id, const string &body) { lobby.message(id, body, now); });
             for (SOCKET acceptor : {listener, tls_listener}) {
                 if (acceptor != INVALID_SOCKET && FD_ISSET(acceptor, &reads)) {
                     // Ограничиваем число подключений за проход, чтобы не задерживать игровые тики.
@@ -194,7 +205,8 @@ int run(const char *port, const char *address, const string &scores_file, int du
                         peer.dead = true;
                         break;
                     }
-                    lobby.message(player_id, message, now);
+                    if (!datagrams.command(player_id, message))
+                        lobby.message(player_id, message, now);
                 }
                 if (!peer.dead && !peer.output.empty() && FD_ISSET(peer.socket, &writes))
                     send_pending(peer);
@@ -206,6 +218,7 @@ int run(const char *port, const char *address, const string &scores_file, int du
                 changed = false;
                 for (auto it = peers.begin(); it != peers.end();) {
                     if (it->second.dead) {
+                        datagrams.remove(it->first);
                         lobby.disconnect(it->first);
                         closesocket(it->second.socket);
                         it = peers.erase(it);
