@@ -144,7 +144,7 @@ void bonusScenarios(const Examples& ex) {
     Replay wire;
     Session s(wire);
     const Endpoint endpoint{"localhost", 54000};
-    s.authenticate(endpoint, "Guest", "demo", false);
+    s.authenticate(endpoint, "Guest", "demo-password", false);
     check(s.phase == Phase::Offline && wire.outgoing.empty(), "never send passwords on plain TCP");
     s.connect(endpoint, "Guest");
     wire.incoming.push_back("WELCOME 1 3");

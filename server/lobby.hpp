@@ -184,7 +184,7 @@ class Lobby {
             string text;
             require(bool(in >> quoted(text)), "BAD_REQUEST", "Expected message");
             end_message(in);
-            require(room == session.room && !text.empty() && text.size() <= 240, "BAD_REQUEST",
+            require(room == session.room && !text.empty() && text.size() <= 640, "BAD_REQUEST",
                     "Invalid chat scope or length");
             ostringstream out;
             out << "CHAT " << room << ' ' << quoted(session.name) << ' ' << quoted(text);
