@@ -31,6 +31,12 @@ public:
         return value;
     }
 
+    std::string name() {
+        auto value = text();
+        requireField(!value.empty() && value.size() <= 24);
+        return value;
+    }
+
     int number(int low = 0, int high = INT_MAX) {
         const auto token = word();
         int n = 0;
@@ -43,7 +49,7 @@ public:
 
     std::string matchId() {
         const auto id = word();
-        requireField(id.find_first_not_of("0123456789") == std::string::npos);
+        requireField(id.size() <= 32 && id.find_first_not_of("0123456789") == std::string::npos);
         return id;
     }
 

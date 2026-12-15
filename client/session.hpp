@@ -2,6 +2,7 @@
 
 #include "connection.hpp"
 #include <array>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -41,20 +42,30 @@ struct Score {
 };
 
 class Session {
-public:
+  public:
     explicit Session(Transport& transport) : transport_(transport) {}
 
     Phase phase = Phase::Offline;
     int playerId = 0, roomId = 0;
-    bool roomPending = false, scoresPending = false;
+    bool roomPending = false, scoresPending = false, resultOffline = false;
     std::string error;
     std::vector<RoomInfo> rooms;
     std::vector<Member> members;
     Match match;
     std::vector<Score> scores;
+    std::vector<std::string> lobbyChat, roomChat, awards;
+    std::string nickname, newAward;
+    bool spectator = false, authenticated = false, awardsPending = false;
+    bool syncing() const { return syncing_; }
+
+    void authenticate(const Endpoint&, const std::string& login, const std::string& password, bool signup);
+    void watch(int id);
+    void post(const std::string& message);
+    void requestAwards();
 
     void connect(const Endpoint& endpoint, const std::string& nickname);
     void disconnect();
+    std::string status() const { return transport_.status(); }
     void poll();
     void refreshRooms();
     void createRoom();
@@ -65,12 +76,15 @@ public:
     void requestScores();
     void move(const std::string& direction);
 
-private:
+  private:
     Transport& transport_;
-    bool syncing_ = false;
+    bool syncing_ = false, loginPending_ = false;
+    int watchPending_ = 0;
+    std::chrono::steady_clock::time_point syncDeadline_{};
     int sequence_ = 0;
     std::string direction_ = "stop";
 
+    void resync();
     void receive(const std::string& body);
     void roomCommand(const std::string& body);
     void send(const std::string& body);

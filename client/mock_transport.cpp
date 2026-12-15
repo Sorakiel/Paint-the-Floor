@@ -88,6 +88,29 @@ void MockTransport::send(const std::string& body) {
             }
         } else if (nickname_.empty()) {
             replies_.push_back(R"(ERROR BAD_STATE "Send HELLO first")");
+        } else if (type == "CHAT") {
+            const int room = in.number();
+            auto message = in.text();
+            in.end();
+            requireField(room == room_);
+            std::ostringstream echo;
+            echo << "CHAT " << room << ' ' << std::quoted(nickname_) << ' ' << std::quoted(message);
+            replies_.push_back(echo.str());
+        } else if (type == "ACHIEVEMENTS") {
+            replies_.push_back("ACHIEVEMENTS_RESULT 0");
+        } else if (type == "WATCH") {
+            requireField(in.number() == watchRoom && !room_);
+            in.end();
+            room_ = watchRoom;
+            botPresent_ = true;
+            hosting_ = true;
+            game_ = {};
+            game_.id = std::to_string(nextMatch_++);
+            game_.roomId = room_;
+            game_.remainingMs = roundMs;
+            game_.players = {Player{3, "Ира"}, Player{4, "Марк", 19, 14}};
+            start_ = now;
+            snapshot("MATCH_SNAPSHOT");
         } else if (type == "LIST_ROOMS") {
             in.end();
             std::ostringstream out;
@@ -131,7 +154,9 @@ void MockTransport::send(const std::string& body) {
                 replies_.push_back(R"(ERROR BAD_STATE "Not in a room")");
             else {
                 const int oldRoom = room_;
-                if (!game_.id.empty())
+                if (room_ == watchRoom)
+                    game_ = {};
+                else if (!game_.id.empty())
                     finish(false);
                 room_ = 0;
                 replies_.push_back("ROOM_LEFT " + std::to_string(oldRoom));
@@ -241,8 +266,10 @@ void MockTransport::step() {
     std::array<Point, 2> next;
     // Бот ходит по нижнему или верхнему краю в зависимости от своего старта.
     const bool left = ((game_.tick / 12) % 2 == 0) == hosting_;
-    for (int i = 0; i < 2; ++i)
-        next[i] = target(old[i], old[i].id == guestId ? direction_ : (left ? "left" : "right"));
+    for (int i = 0; i < 2; ++i) {
+        const bool toLeft = room_ == watchRoom && i == 0 ? !left : left;
+        next[i] = target(old[i], old[i].id == guestId ? direction_ : (toLeft ? "left" : "right"));
+    }
 
     int changed = 0;
     std::ostringstream cells;
@@ -279,10 +306,10 @@ void MockTransport::finish(bool timeout) {
     const int winner = timeout && a.score != b.score ? (a.score > b.score ? a.id : b.id) : 0;
     std::ostringstream out;
     out << "MATCH_RESULT " << room_ << ' ' << game_.id << ' ' << game_.tick
-        << (timeout ? " timeout " : " leave ") << winner << ' ' << int(timeout);
+        << (timeout ? " timeout " : " leave ") << winner << ' ' << int(timeout && room_ != watchRoom);
     writePlayers(out);
     replies_.push_back(out.str());
-    if (timeout) {
+    if (timeout && room_ != watchRoom) {
         const auto when = utcNow();
         for (const auto& p : game_.players)
             scores_.push_back({p.name, p.score, game_.id, when});

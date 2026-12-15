@@ -34,9 +34,8 @@ struct ViewState {
     Screen screen = Screen::Connect;
     std::array<sf::String, FieldCount> fields = {L"", L"127.0.0.1", L"54000"};
     sf::String login, password, draft, notice;
-    std::vector<sf::String> lobbyChat, roomChat;
     bool registration = false, selectAll = false;
-    int focus = 0, page = 0, watchRoom = 0;
+    int focus = 0, page = 0, awardPage = 0;
 };
 
 struct Button {
