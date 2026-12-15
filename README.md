@@ -7,31 +7,40 @@
 матчи, рейтинг, консольный клиент, серверные проверки и спецификация протокола.
 Ответственность Коли - **графический клиент и SFML**
 
-## Сборка на Windows
+## Сборка и быстрый запуск на Windows
 
-Нужны компилятор MSVC или MinGW с C++17 и CMake 3.20+.
-Python 3.8+ нужен только для включённых проверок.
-Для серверной криптографии установите `libsodium` через vcpkg:
-
-```powershell
-vcpkg install libsodium:x64-windows
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-```
-
-Mbed TLS 3.6.8 загружается CMake при первой настройке.
-
-В PowerShell из каталога проекта:
+Нужны Visual Studio 2022 с компонентом «Разработка классических приложений на C++», CMake 3.20+ и vcpkg.
+В PowerShell из корня проекта укажите путь к установленному vcpkg. CMake загрузит SFML и Mbed TLS при первой настройке.
 
 ```powershell
-cmake -S . -B build
-cmake --build build --config Debug
+$env:VCPKG_ROOT = "C:\vcpkg"
+& "$env:VCPKG_ROOT\vcpkg.exe" install libsodium:x64-windows
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DPAINT_BUILD_CLIENT=ON "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release --parallel
 ```
 
-Сеть использует только системный Winsock и библиотеку `ws2_32`.
+Для игры на одном компьютере выполните в том же окне:
+
+```powershell
+$env:PAINT_DB_KEY_FILE = "$PWD\database.key"
+if (!(Test-Path $env:PAINT_DB_KEY_FILE)) {
+    $key = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
+    [IO.File]::WriteAllBytes($env:PAINT_DB_KEY_FILE, $key)
+}
+Start-Process .\build\Release\paint_server.exe
+1..2 | ForEach-Object { Start-Process .\build\Release\paint_client.exe }
+```
+
+В обоих окнах введите разные ники, адрес `127.0.0.1`, порт `54000` и нажмите «Подключиться».
+Первый игрок создаёт комнату, второй нажимает «Обновить» и «Войти». Оба нажимают «Готов к матчу».
+Движение — WASD или стрелки. Для игры по локальной сети укажите IPv4 сервера.
+Для регистрации сначала настройте сертификат по инструкции ниже, затем запустите сервер и клиенты
+с этими переменными. В клиенте укажите `localhost`, порт `54001` и выберите «Вход и регистрация».
 
 ## Вспомогательные проверки
 
-Включите и запустите тесты:
+Нужен Python 3.8+. После настройки сборки выполните следующие команды.
 
 ```powershell
 cmake -S . -B build -DBUILD_TESTING=ON
@@ -41,12 +50,11 @@ ctest --test-dir build -C Debug --output-on-failure
 
 Вернуть сборку без тестов можно через `-DBUILD_TESTING=OFF`.
 
-## Запуск
+## Запуск с консольными клиентами
 
-Для генератора Visual Studio в PowerShell:
+После создания ключа остановите первый сервер и соберите конфигурацию Debug.
 
 ```powershell
-python -c "import secrets,pathlib; open('database.key','xb').write(secrets.token_bytes(32))"
 $env:PAINT_DB_KEY_FILE = "$PWD/database.key"
 .\build\Debug\paint_server.exe 54000 0.0.0.0 scores.db
 .\build\Debug\paint_console.exe 127.0.0.1 54000

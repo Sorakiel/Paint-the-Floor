@@ -63,8 +63,8 @@ void Session::authenticate(const Endpoint& endpoint, const std::string& login, c
     disconnect();
     try {
         makeHello(login);
-        if (password.empty() || password.size() > 256 || password.find_first_of("\r\n") != std::string::npos)
-            throw std::invalid_argument("Введите пароль длиной до 256 байт.");
+        if (password.size() < 8 || password.size() > 128 || password.find_first_of("\r\n") != std::string::npos)
+            throw std::invalid_argument("Введите пароль длиной от 8 до 128 байт.");
         transport_.openSecure(endpoint);
         nickname = login;
         phase = Phase::Connecting;
