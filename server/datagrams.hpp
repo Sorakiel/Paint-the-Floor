@@ -1,6 +1,5 @@
 #pragma once
 #include "socket.hpp"
-#include "game.hpp"
 #include <functional>
 #include <iomanip>
 #include <map>
@@ -16,7 +15,6 @@ class Datagrams {
         sockaddr_in address{};
         unsigned long ip = 0;
         bool bound = false, active = false;
-        game::Clock::time_point seen;
     };
     SOCKET socket_ = INVALID_SOCKET;
     map<int, Link> links_;
@@ -64,19 +62,18 @@ class Datagrams {
     }
     bool command(int id, const string &body) {
         if (body != "UDP_ON" && body != "UDP_OFF") return false;
+        if (body == "UDP_OFF") {
+            remove(id);
+            return true;
+        }
         auto it = links_.find(id);
-        if (it != links_.end()) it->second.active = body == "UDP_ON" && it->second.bound;
+        if (it != links_.end()) it->second.active = it->second.bound;
         return true;
     }
-    bool delta(int id, const string &body, game::Clock::time_point now) {
+    bool delta(int id, const string &body) {
         auto it = links_.find(id);
         if (it == links_.end() || !it->second.active) return false;
-        auto &link = it->second;
-        if (now - link.seen > chrono::seconds(1)) {
-            link.active = false;
-            return false;
-        }
-        send_packet(link, body);
+        send_packet(it->second, body);
         return true;
     }
     void poll(const function<void(int, const string &)> &input) {
@@ -96,7 +93,6 @@ class Datagrams {
                     if (link.bound && (peer.sin_port != link.address.sin_port)) break;
                     link.address = peer;
                     link.bound = true;
-                    link.seen = game::Clock::now();
                     send_packet(link, "READY");
                 } else if (command == "INPUT" && link.bound &&
                            peer.sin_port == link.address.sin_port) {
@@ -106,7 +102,6 @@ class Datagrams {
                         (direction != "up" && direction != "down" && direction != "left" &&
                          direction != "right" && direction != "stop"))
                         break;
-                    link.seen = game::Clock::now();
                     input(id, "INPUT " + seq + " " + direction);
                     send_packet(link, "ACK " + seq);
                 }

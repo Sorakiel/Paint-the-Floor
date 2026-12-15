@@ -79,6 +79,7 @@ class Accounts {
             hashes_.emplace(name, hash);
         if (!input.eof()) throw runtime_error("Invalid accounts database");
     }
+    bool exists(const string &name) const { return hashes_.count(name) != 0; }
     bool authenticate(const string &name, const string &password, bool signup) {
         if (name.empty() || name.size() > 24 || password.size() < 8 || password.size() > 128)
             return false;

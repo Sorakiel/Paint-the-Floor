@@ -7,6 +7,9 @@ include(CTest)
 
 add_library(paint_socket INTERFACE)
 target_compile_features(paint_socket INTERFACE cxx_std_17)
+if(MSVC)
+    target_compile_options(paint_socket INTERFACE /utf-8)
+endif()
 target_compile_definitions(paint_socket INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(paint_socket INTERFACE ws2_32)
 

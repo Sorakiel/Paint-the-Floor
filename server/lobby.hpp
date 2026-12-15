@@ -59,6 +59,7 @@ class Lobby {
     int duration_;
     function<bool(const string &, const string &, bool)> authenticate_;
     map<int, bool> secure_;
+    function<bool(const string &)> registered_;
     void broadcast(const Room &room, const string &message) {
         for (int id : room.players)
             send_(id, message);
@@ -172,6 +173,7 @@ class Lobby {
                     "Name must have 1..24 UTF-8 bytes");
             for (unsigned char c : name)
                 require(c >= 32 && c != 127, "BAD_REQUEST", "Control character in name");
+            require(!registered_ || !registered_(name), "AUTH", "Use TLS login for this account");
             session.name = name;
             send_(player_id, "WELCOME 1 " + to_string(player_id));
             return;
@@ -292,9 +294,10 @@ class Lobby {
 
   public:
     Lobby(storage::Scores &scores, function<void(int, const string &)> send, int duration,
-          function<bool(const string &, const string &, bool)> authenticate = {})
+          function<bool(const string &, const string &, bool)> authenticate = {},
+          function<bool(const string &)> registered = {})
         : scores_(scores), send_(std::move(send)), duration_(duration),
-          authenticate_(std::move(authenticate)) {}
+          authenticate_(std::move(authenticate)), registered_(std::move(registered)) {}
     void connect(int player_id, bool secure = false) {
         secure_[player_id] = secure;
         sessions_.emplace(player_id, Session{});

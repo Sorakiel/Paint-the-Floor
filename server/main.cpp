@@ -104,7 +104,7 @@ int run(const char *port, const char *address, const string &scores_file, int du
             auto it = peers.find(player_id);
             if (it == peers.end() || it->second.dead) return;
             if (message.rfind("MATCH_DELTA ", 0) == 0 &&
-                datagrams.delta(player_id, message, game::Clock::now()))
+                datagrams.delta(player_id, message))
                 return;
             if (!it->second.output.push(message)) it->second.dead = true;
             if (message.rfind("MATCH_START ", 0) == 0) {
@@ -113,10 +113,12 @@ int run(const char *port, const char *address, const string &scores_file, int du
             }
             if (message.rfind("MATCH_RESULT ", 0) == 0) datagrams.remove(player_id);
         };
-        app::Lobby lobby(scores, send_message, duration,
-                         [&](const string &name, const string &password, bool signup) {
-                             return accounts.authenticate(name, password, signup);
-                         });
+        app::Lobby lobby(
+            scores, send_message, duration,
+            [&](const string &name, const string &password, bool signup) {
+                return accounts.authenticate(name, password, signup);
+            },
+            [&](const string &name) { return accounts.exists(name); });
         signal(SIGINT, stop);
         signal(SIGTERM, stop);
         cout << "Listening on " << address << ':' << port << ", scores " << scores_file << endl;
