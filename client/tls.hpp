@@ -5,12 +5,16 @@
 #include <mbedtls/entropy.h>
 
 namespace client {
+// Обёртка владеет криптографическими контекстами, а сам сокет принадлежит Link.
+// Копирование запрещено, чтобы два объекта не освободили одни ресурсы.
 class Tls {
   public:
     Tls();
     ~Tls();
     Tls(const Tls&) = delete;
     Tls& operator=(const Tls&) = delete;
+    // setup связывает библиотеку с сокетом и именем сервера. handshake вызывается
+    // повторно по мере готовности сети, пока защищённое соединение не установлено.
     void setup(SOCKET& socket, const std::string& host);
     bool handshake();
     int write(const char* data, int size);
