@@ -1,7 +1,27 @@
 #pragma once
 
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <csignal>
+#include <netdb.h>
+#include <sys/ioctl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+// Сохраняем имена Winsock в общем коде сервера и консоли.
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+constexpr int WSAEWOULDBLOCK = EWOULDBLOCK;
+constexpr int WSAEINTR = EINTR;
+constexpr int SD_BOTH = SHUT_RDWR;
+inline int WSAGetLastError() { return errno; }
+inline int closesocket(SOCKET socket) { return close(socket); }
+#endif
 
 #include <memory>
 #include <stdexcept>
@@ -11,6 +31,17 @@ namespace net {
 
 using namespace std;
 
+#ifdef _WIN32
+using AddressLength = int;
+constexpr int bind_option = SO_EXCLUSIVEADDRUSE;
+// Winsock ограничивает количество сокетов, POSIX — номер дескриптора.
+inline bool selectable(SOCKET) { return true; }
+#else
+using AddressLength = socklen_t;
+constexpr int bind_option = SO_REUSEADDR;
+inline bool selectable(SOCKET socket) { return socket >= 0 && socket < FD_SETSIZE; }
+#endif
+
 inline runtime_error failure(const string &operation) {
     return runtime_error(operation + " failed (" + to_string(WSAGetLastError()) + ")");
 }
@@ -19,15 +50,22 @@ inline runtime_error failure(const string &operation) {
 class Runtime {
   public:
     Runtime() {
+#ifdef _WIN32
         WSADATA data{};
         const int error = WSAStartup(MAKEWORD(2, 2), &data);
         if (error != 0) {
             throw runtime_error("WSAStartup failed (" + to_string(error) + ")");
         }
+#else
+        // При разрыве соединения send вернёт ошибку, не завершая процесс.
+        std::signal(SIGPIPE, SIG_IGN);
+#endif
     }
 
     ~Runtime() {
+#ifdef _WIN32
         WSACleanup();
+#endif
     }
 
     Runtime(const Runtime &) = delete;
@@ -36,9 +74,15 @@ class Runtime {
 
 // Неблокирующий режим позволяет одному циклу обслуживать все соединения.
 inline void nonblocking(SOCKET handle) {
+#ifdef _WIN32
     unsigned long enabled = 1;
     if (ioctlsocket(handle, FIONBIO, &enabled) != 0)
         throw failure("ioctlsocket");
+#else
+    int enabled = 1;
+    if (ioctl(handle, FIONBIO, &enabled) != 0)
+        throw failure("ioctl");
+#endif
 }
 
 // Здесь вызываются системные socket/connect/bind/listen; сетевой библиотеки-обёртки нет.
@@ -70,9 +114,12 @@ inline SOCKET open_tcp(const char *host, const char *port, bool listener) {
             continue;
         }
 
-        // До вызова bind просим Winsock закрепить адрес и порт за этим сервером.
+        if (!selectable(socket)) {
+            closesocket(socket);
+            throw runtime_error("Listener exceeds FD_SETSIZE");
+        }
         const int enabled = 1;
-        if (setsockopt(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+        if (setsockopt(socket, SOL_SOCKET, bind_option,
                        reinterpret_cast<const char *>(&enabled), sizeof(enabled)) != 0) {
             closesocket(socket);
             continue;
