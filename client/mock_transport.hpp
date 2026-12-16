@@ -9,10 +9,14 @@
 namespace client {
 
 // Локальный собеседник для графического клиента. Только заглушка рассчитывает тики.
+// Заглушка принимает те же текстовые команды, что и сервер, и ставит ответы
+// в очередь. Это позволяет проверять клиент без сокетов и второго игрока.
 class MockTransport final : public Transport {
 public:
     using Clock = std::chrono::steady_clock;
     using Now = std::function<Clock::time_point()>;
+    // В игре используем монотонные часы. В тесте передаём функцию, возвращающую
+    // управляемое время, и можем пройти целый раунд без реального ожидания.
     explicit MockTransport(Now now = Clock::now);
 
     void open(const Endpoint&) override;

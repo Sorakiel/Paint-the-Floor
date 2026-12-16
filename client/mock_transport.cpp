@@ -12,6 +12,8 @@ constexpr int guestId = 1, botId = 2, watchRoom = 2, roundMs = 60000, tickMs = 1
 constexpr char botName[] = "Лиса";
 using Point = std::pair<int, int>;
 
+// Сначала вычисляем желаемую позицию. Проверка столкновений выполняется позже,
+// когда известны намерения обоих игроков.
 Point target(const Player& p, const std::string& direction) {
     Point next{p.x, p.y};
     if (direction == "up")
@@ -53,6 +55,8 @@ void MockTransport::close() {
     replies_.clear();
 }
 
+// Даже при отсутствии нажатий игровое время идёт. Опрос позволяет боту войти
+// в комнату, а матчу закончиться без дополнительной команды пользователя.
 std::optional<std::string> MockTransport::poll() {
     if (!connected_)
         return std::nullopt;
@@ -65,6 +69,8 @@ std::optional<std::string> MockTransport::poll() {
     return reply;
 }
 
+// Разбираем текст команды так же, как при обмене по сети. Ответы придут через
+// poll(), поэтому вызывающий код не получает особого доступа к состоянию бота.
 void MockTransport::send(const std::string& body) {
     if (!connected_)
         throw std::runtime_error("Соединение закрыто.");
@@ -98,6 +104,8 @@ void MockTransport::send(const std::string& body) {
             replies_.push_back(echo.str());
         } else if (type == "ACHIEVEMENTS") {
             replies_.push_back("ACHIEVEMENTS_RESULT 0");
+        // Для демонстрации наблюдения создаём отдельный матч и сразу передаём снимок.
+        // Вход зрителя в реальный матч обрабатывает серверный Lobby.
         } else if (type == "WATCH") {
             requireField(in.number() == watchRoom && !room_);
             in.end();
@@ -188,6 +196,8 @@ void MockTransport::send(const std::string& body) {
     }
 }
 
+// При создании комнаты имитируем ожидание соперника. При присоединении
+// к существующей комнате бот уже находится внутри.
 void MockTransport::enter(int room, bool host, Clock::time_point now) {
     room_ = room;
     hosting_ = host;
@@ -210,6 +220,8 @@ void MockTransport::publishRoom() {
     replies_.push_back(out.str());
 }
 
+// Порядок участников задаёт цвета и стартовые углы. Он зависит от того,
+// создал пользователь комнату или вошёл к боту.
 void MockTransport::startMatch(Clock::time_point now) {
     game_ = {};
     game_.roomId = room_;
@@ -233,6 +245,8 @@ void MockTransport::writePlayers(std::ostream& out) const {
     }
 }
 
+// Старт и восстановление используют одну раскладку полей. Кодируем карту
+// последовательностью цифр в том же порядке, в котором её читает Session.
 void MockTransport::snapshot(const char* type) {
     std::ostringstream out;
     out << type << ' ' << room_ << ' ' << game_.id << ' ' << game_.tick << ' ' << game_.remainingMs << ' '
@@ -243,6 +257,8 @@ void MockTransport::snapshot(const char* type) {
     replies_.push_back(out.str());
 }
 
+// Вызывающий код может пропустить несколько интервалов между опросами.
+// Выполняем каждый прошедший игровой шаг до границы раунда.
 void MockTransport::advance(Clock::time_point now) {
     if (!room_)
         return;
@@ -261,6 +277,8 @@ void MockTransport::advance(Clock::time_point now) {
         finish(true);
 }
 
+// Обе цели считаются по состоянию в начале тика. Иначе результат столкновения
+// зависел бы от того, чей ход обработан первым.
 void MockTransport::step() {
     const auto old = game_.players;
     std::array<Point, 2> next;
@@ -281,6 +299,8 @@ void MockTransport::step() {
         auto& p = game_.players[i];
         p.x = x;
         p.y = y;
+        // Цвет хранится как 1 или 2, а индексы игроков начинаются с нуля.
+        // При перекраске снимаем очко с прошлого владельца и начисляем новому.
         auto& owner = game_.cells[y * boardWidth + x];
         if (owner == i + 1)
             continue;
@@ -300,6 +320,8 @@ void MockTransport::step() {
     replies_.push_back(out.str());
 }
 
+// Прерванный раунд и демонстрация зрителя не попадают в локальный рейтинг.
+// Результаты заглушки существуют только в памяти этого экземпляра.
 void MockTransport::finish(bool timeout) {
     const auto& a = game_.players[0];
     const auto& b = game_.players[1];
