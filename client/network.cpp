@@ -18,6 +18,8 @@ void release(SOCKET& s) {
     s = INVALID_SOCKET;
 }
 
+// DNS может ждать сетевого ответа. Функция получает копию адреса и возвращает
+// готовую структуру IPv4 по значению, поэтому не зависит от времени жизни окна.
 sockaddr_in resolve(Endpoint endpoint) {
     net::Runtime runtime;
     addrinfo hints{};
@@ -31,6 +33,8 @@ sockaddr_in resolve(Endpoint endpoint) {
     return addr;
 }
 
+// Неблокирующий сокет может временно не принять данные. Возвращаем 0 для повтора
+// на следующем опросе. Нулевой результат самого recv означает закрытие соединения.
 int checked(int result) {
     if (result > 0)
         return result;
@@ -43,6 +47,8 @@ int checked(int result) {
 }
 } // namespace
 
+// connected означает завершение TCP connect, ready учитывает также TLS,
+// а greeted отмечает получение первого кадра. Смысл ответа проверяет Session.
 struct Network::Link {
     net::Runtime runtime;
     SOCKET tcp = INVALID_SOCKET;
@@ -61,6 +67,8 @@ struct Network::Link {
             tls->setup(tcp, endpoint.host);
         }
         // Отмена и повторное подключение не ждут системного DNS.
+        // Фоновая задача передаёт адрес или исключение через future. При отмене входа
+        // можно уничтожить Link, поскольку поток не обращается к его полям.
         std::packaged_task<sockaddr_in(Endpoint)> lookup(resolve);
         address = lookup.get_future();
         std::thread(std::move(lookup), endpoint).detach();
@@ -68,6 +76,8 @@ struct Network::Link {
 
     ~Link() { release(tcp); }
 
+    // Каждый вызов делает доступную сейчас часть работы. Сначала ждём DNS,
+    // затем запускаем connect один раз и проверяем его завершение без ожидания.
     bool connectStep() {
         if (tcp == INVALID_SOCKET) {
             if (address.wait_for(0s) != std::future_status::ready)
@@ -85,6 +95,8 @@ struct Network::Link {
                 return false;
             }
         }
+        // Готовность сокета к записи сама по себе не подтверждает успех подключения.
+        // Проверяем набор ошибок и код SO_ERROR, прежде чем начинать TLS.
         if (!connected) {
             fd_set writes, errors;
             FD_ZERO(&writes);
@@ -112,6 +124,8 @@ struct Network::Link {
 
     std::optional<std::string> readFrame() {
         const auto now = Clock::now();
+        // Первый таймер ограничивает ожидание ответа при входе. Второй не даёт
+        // бесконечно ждать недостающие байты уже начатого кадра.
         if ((!greeted && now >= deadline) || (input.pending() && now >= frameDeadline))
             throw std::runtime_error("Время ожидания ответа сервера истекло.");
         if (!ready) {
@@ -119,6 +133,8 @@ struct Network::Link {
             if (!ready)
                 return {};
         }
+        // Один send может передать лишь часть буфера. Удаляем ровно n отправленных байт,
+        // оставляя хвост в очереди. Ограничиваем число записей за один опрос.
         for (int i = 0; i < 16 && !output.empty(); ++i) {
             const int len = static_cast<int>(output.size());
             const int n = tls ? tls->write(output.data(), len) : checked(::send(tcp, output.data(), len, 0));
@@ -126,6 +142,8 @@ struct Network::Link {
                 break;
             output.consume(n);
         }
+        // TCP передаёт поток байтов. Сначала пробуем извлечь кадр, оставшийся с прошлого
+        // чтения. Если данных мало, дополняем декодер и сохраняем незавершённый кадр.
         std::string body;
         if (!input.next(body)) {
             char buffer[8192];
@@ -159,6 +177,8 @@ void Network::openSecure(const Endpoint& endpoint) {
 void Network::close() {
     link_.reset();
 }
+// Только INPUT может пойти по UDP. Команды лобби, запросы снимков и управление
+// транспортом остаются в упорядоченной очереди TCP.
 void Network::send(const std::string& body) {
     if (!link_)
         throw std::runtime_error("Нет соединения.");
@@ -166,6 +186,8 @@ void Network::send(const std::string& body) {
         return;
     link_->queue(body);
 }
+// Сначала читаем TCP, где могут прийти снимок или итог игры. При отсутствии
+// готового кадра обслуживаем датаграммы, повторы ввода и таймеры UDP.
 std::optional<std::string> Network::poll() {
     if (!link_)
         return {};
