@@ -7,6 +7,8 @@
 namespace client {
 namespace {
 
+// Порядок игроков определяет цвета поля. Сверяем номер цвета с позицией записи
+// и проверяем координаты до использования в отрисовке.
 std::array<Player, 2> readPlayers(MessageReader& in) {
     std::array<Player, 2> players;
     for (int color = 1; color <= 2; ++color) {
@@ -24,6 +26,8 @@ std::array<Player, 2> readPlayers(MessageReader& in) {
 
 } // namespace
 
+// Полностью сбрасываем состояние подключения. При следующем входе сервер может
+// выдать другой ID, поэтому старые комнаты и данные профиля больше не актуальны.
 void Session::disconnect() {
     transport_.close();
     phase = Phase::Offline;
@@ -58,6 +62,8 @@ void Session::connect(const Endpoint& endpoint, const std::string& nickname) {
     }
 }
 
+// Используем правила проверки обычного ника и отдельное TLS-подключение.
+// Первой командой будет LOGIN или REGISTER. Вход подтверждает только WELCOME.
 void Session::authenticate(const Endpoint& endpoint, const std::string& login, const std::string& password,
                            bool signup) {
     disconnect();
@@ -79,6 +85,8 @@ void Session::authenticate(const Endpoint& endpoint, const std::string& login, c
     }
 }
 
+// WATCH ещё не делает клиента зрителем. Запоминаем комнату до прихода снимка,
+// чтобы случайное обновление другого матча не переключило экран.
 void Session::watch(int id) {
     if (phase != Phase::Lobby || roomPending || id <= 0)
         return;
@@ -86,6 +94,8 @@ void Session::watch(int id) {
     roomCommand("WATCH " + std::to_string(id));
 }
 
+// В лобби roomId равен нулю. Сообщение появится в истории после ответа сервера,
+// поэтому локальное добавление здесь показало бы отправителю две копии.
 void Session::post(const std::string& message) {
     if ((phase != Phase::Lobby && phase != Phase::Room) || message.empty() || message.size() > 640 ||
         message.find_first_of("\r\n") != std::string::npos)
@@ -117,6 +127,8 @@ void Session::poll() {
     try {
         if (syncing_ && std::chrono::steady_clock::now() >= syncDeadline_)
             throw std::runtime_error("Сервер не прислал снимок поля.");
+        // За один вызов обрабатываем ограниченное число ответов. Даже при непрерывном
+        // потоке пакетов окно должно успевать читать клавиатуру и рисовать кадры.
         for (int i = 0; i < 64 && phase != Phase::Offline; ++i) {
             auto msg = transport_.poll();
             if (phase == Phase::Match && transport_.needsSnapshot())
@@ -126,6 +138,8 @@ void Session::poll() {
             receive(*msg);
         }
     } catch (const std::exception& e) {
+        // Если итог уже получен, разрыв связи не должен скрывать счёт. Дальше пользователь
+        // может вернуться к подключению, а запросить рейтинг по закрытому сокету нельзя.
         if (phase == Phase::Result) {
             transport_.close();
             resultOffline = true;
@@ -155,6 +169,8 @@ void Session::refreshRooms() {
         send("LIST_ROOMS");
 }
 
+// До подтверждения операции с комнатой блокируем повторный запрос. Например,
+// двойной щелчок по кнопке создания не должен отправить две команды.
 void Session::roomCommand(const std::string& body) {
     if (roomPending)
         return;
@@ -202,6 +218,8 @@ void Session::requestScores() {
     send("TOP_SCORES");
 }
 
+// Сервер запоминает направление до следующей команды. Отправляем только смену
+// направления, включая stop, и присваиваем ей очередной номер независимо от транспорта.
 void Session::move(const std::string& direction) {
     if (phase != Phase::Match || spectator || roomPending || direction_ == direction)
         return;
@@ -209,6 +227,8 @@ void Session::move(const std::string& direction) {
     send("INPUT " + std::to_string(++sequence_) + " " + direction);
 }
 
+// Пропуск дельты оставляет часть клеток неизвестной. Отправляем один SYNC
+// и ждём полный снимок с ограничением времени в poll().
 void Session::resync() {
     if (syncing_)
         return;
@@ -220,6 +240,8 @@ void Session::resync() {
 void Session::receive(const std::string& body) {
     MessageReader in(body);
     const auto type = in.word();
+    // ERROR является ответом сервера. При входе он завершает попытку подключения,
+    // а в действующем сеансе освобождает ожидающие команды для повторной попытки.
     if (type == "ERROR") {
         const auto code = in.word();
         const auto detail = in.text();
@@ -239,6 +261,8 @@ void Session::receive(const std::string& body) {
         lobby();
         return;
     }
+    // UDP подключаем только к уже начатому матчу. Идентификаторы комнаты и матча
+    // защищают от запоздалого предложения для предыдущей игры.
     if (type == "UDP_OFFER") {
         int room = in.number(1);
         auto id = in.matchId();
@@ -263,6 +287,8 @@ void Session::receive(const std::string& body) {
             history.erase(history.begin());
         return;
     }
+    // Ответ со списком заменяет содержимое профиля. Одиночное уведомление добавляет
+    // только новую награду и передаёт её название интерфейсу.
     if (type == "ACHIEVEMENTS_RESULT" || type == "ACHIEVEMENT") {
         const bool update = type == "ACHIEVEMENT";
         const int count = update ? 1 : in.number(0, 64);
@@ -282,6 +308,8 @@ void Session::receive(const std::string& body) {
         in.end();
         return;
     }
+    // Собираем список отдельно и заменяем видимые данные после проверки всего ответа.
+    // Так интерфейс не увидит половину списка при ошибке в последней записи.
     if (type == "ROOM_LIST") {
         const int count = in.number(0, 63);
         std::vector<RoomInfo> list;
@@ -335,6 +363,8 @@ void Session::receive(const std::string& body) {
     const int room = in.number(1);
     const auto id = in.matchId();
     const int tick = in.number();
+    // Обычный игрок уже в комнате. Для зрителя первый MATCH_SNAPSHOT одновременно
+    // подтверждает WATCH и передаёт состояние идущего матча.
     const bool enteringWatch = phase == Phase::Lobby && type == "MATCH_SNAPSHOT" && room == watchPending_;
     if (!enteringWatch && room != roomId)
         return;
@@ -344,6 +374,8 @@ void Session::receive(const std::string& body) {
     } else if (!enteringWatch && (phase != Phase::Match || id != match.id || tick < match.tick))
         return;
 
+    // Полный снимок содержит каждую клетку. Сначала проверяем размеры, игроков
+    // и все цвета во временном Match, затем заменяем прежнюю карту целиком.
     if (type == "MATCH_START" || type == "MATCH_SNAPSHOT") {
         Match next;
         next.roomId = room;
@@ -368,6 +400,8 @@ void Session::receive(const std::string& body) {
             roomPending = false;
         }
         match = std::move(next);
+        // При SYNC продолжается тот же матч. Если обнулить счётчик ввода, сервер
+        // может принять следующую команду за повтор уже обработанной.
         if (type == "MATCH_START") {
             sequence_ = 0;
             direction_ = "stop";
@@ -377,6 +411,8 @@ void Session::receive(const std::string& body) {
         phase = Phase::Match;
         return;
     }
+    // Дельта описывает изменения относительно предыдущего тика. Дубликат пропускаем,
+    // а при разрыве последовательности ждём снимок, даже если пришли новые дельты.
     if (type == "MATCH_DELTA") {
         if (tick == match.tick || syncing_)
             return;
@@ -390,6 +426,8 @@ void Session::receive(const std::string& body) {
             const int x = in.number(0, boardWidth - 1), y = in.number(0, boardHeight - 1);
             changes.emplace_back(y * boardWidth + x, in.number(0, 2));
         }
+        // Разбор игроков тоже может завершиться ошибкой. Записываем изменения клеток
+        // лишь после успешной проверки всех полей сообщения.
         auto players = readPlayers(in);
         in.end();
         for (const auto& cell : changes)
@@ -401,6 +439,8 @@ void Session::receive(const std::string& body) {
         return;
     }
 
+    // До этой точки дошёл MATCH_RESULT. Победителя и признак записи в рейтинг
+    // сообщает сервер. Последняя UDP-дельта могла задержаться, поэтому берём итоговые очки из ответа.
     const auto reason = in.word();
     requireField(reason == "timeout" || reason == "disconnect" || reason == "leave");
     const int winner = in.number();
