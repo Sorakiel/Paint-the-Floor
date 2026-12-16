@@ -156,7 +156,7 @@ class ClientWindow {
             return;
         }
         try {
-            const auto endpoint = parseEndpoint(utf8(view_.fields[Host]), utf8(view_.fields[Port]));
+            const auto endpoint = parseEndpoint(utf8(view_.fields[Host]), utf8(view_.accountPort()));
             session_.authenticate(endpoint, utf8(view_.login), utf8(view_.password), view_.registration);
         } catch (const std::invalid_argument& e) {
             session_.error = e.what();

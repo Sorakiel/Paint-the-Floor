@@ -395,8 +395,7 @@ void achievements(sf::RenderTarget& t, const sf::Font& f, const ViewState& v, co
 void account(sf::RenderTarget& t, const sf::Font& f, const ViewState& v) {
     label(t, f, v.registration ? L"Регистрация" : L"Вход в аккаунт", 44, 86, 39, ink, true);
     label(t, f,
-          L"TLS · " + v.fields[Host] + L":" + v.fields[Port] +
-              L"   ·   Сертификат — PAINT_CA_FILE или paint-ca.pem",
+          L"TLS · " + v.fields[Host] + L":" + v.accountPort(),
           44, 144, 16, muted, false, 835);
     field(t, f, v, 0, L"Логин", v.login);
     field(t, f, v, 1, L"Пароль", std::wstring(v.password.getSize(), L'•'));

@@ -33,6 +33,9 @@ enum Field { Nickname, Host, Port, FieldCount };
 struct ViewState {
     Screen screen = Screen::Connect;
     std::array<sf::String, FieldCount> fields = {L"", L"127.0.0.1", L"54000"};
+    sf::String accountPort() const {
+        return fields[Port] == L"54000" ? sf::String(L"54001") : fields[Port];
+    }
     sf::String login, password, draft, notice;
     bool registration = false, selectAll = false;
     int focus = 0, page = 0, awardPage = 0;

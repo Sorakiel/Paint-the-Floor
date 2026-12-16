@@ -70,23 +70,16 @@ void send_pending(Peer &peer) {
 
 int run(const char *port, const char *address, const string &scores_file, int duration) {
     net::Runtime runtime;
-    const char *key_file = getenv("PAINT_DB_KEY_FILE");
-    if (!key_file) throw runtime_error("Set PAINT_DB_KEY_FILE to a 32-byte key file");
-    storage::Database database(key_file);
+    storage::Database database(credentials::databaseKey(scores_file));
     storage::Accounts accounts(database, scores_file + ".accounts.db");
     storage::Scores scores(
         scores_file, [&] { return database.read(scores_file); },
         [&](const string &text) { database.write(scores_file, text); });
     net::TlsConfig tls_config;
-    SOCKET tls_listener = INVALID_SOCKET;
-    const char *cert = getenv("PAINT_TLS_CERT"), *key = getenv("PAINT_TLS_KEY");
-    if (cert || key) {
-        if (!cert || !key) throw runtime_error("Set both PAINT_TLS_CERT and PAINT_TLS_KEY");
-        tls_config.setup(cert, key);
-        tls_listener = net::open_tcp(
-            address, getenv("PAINT_TLS_PORT") ? getenv("PAINT_TLS_PORT") : "54001", true);
-        net::nonblocking(tls_listener);
-    }
+    tls_config.setup(getenv("PAINT_TLS_CERT"), getenv("PAINT_TLS_KEY"));
+    const char *tls_port = getenv("PAINT_TLS_PORT");
+    auto tls_listener = net::open_tcp(address, tls_port ? tls_port : "54001", true);
+    net::nonblocking(tls_listener);
     auto listener = net::open_tcp(address, port, true);
     net::Datagrams datagrams(address, port);
     map<int, Peer> peers;

@@ -1,5 +1,6 @@
 #pragma once
 #include "socket.hpp"
+#include "credentials.hpp"
 #include <cstdlib>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
@@ -23,9 +24,18 @@ struct TlsConfig {
         mbedtls_ctr_drbg_init(&random);
     }
     void setup(const char *cert_file, const char *key_file) {
-        if (mbedtls_ctr_drbg_seed(&random, mbedtls_entropy_func, &entropy, nullptr, 0) ||
-            mbedtls_x509_crt_parse_file(&cert, cert_file) ||
-            mbedtls_pk_parse_keyfile(&key, key_file, nullptr, mbedtls_ctr_drbg_random, &random) ||
+        if (mbedtls_ctr_drbg_seed(&random, mbedtls_entropy_func, &entropy, nullptr, 0))
+            throw std::runtime_error("TLS random generator failed");
+        if (!cert_file && !key_file) {
+            cert_file = "paint-ca.pem";
+            key_file = "paint-tls.key";
+            if (!std::filesystem::exists(cert_file) && !std::filesystem::exists(key_file))
+                credentials::localCertificate(key, random);
+        }
+        if (!cert_file || !key_file || mbedtls_x509_crt_parse_file(&cert, cert_file) ||
+            (mbedtls_pk_get_type(&key) == MBEDTLS_PK_NONE &&
+             mbedtls_pk_parse_keyfile(&key, key_file, nullptr, mbedtls_ctr_drbg_random, &random)) ||
+            mbedtls_pk_check_pair(&cert.pk, &key, mbedtls_ctr_drbg_random, &random) ||
             mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER,
                                         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) ||
             mbedtls_ssl_conf_own_cert(&config, &cert, &key))

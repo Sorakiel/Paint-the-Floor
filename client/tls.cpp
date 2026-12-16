@@ -54,7 +54,7 @@ Tls::~Tls() {
 void Tls::setup(SOCKET& socket, const std::string& host) {
     const char* file = std::getenv("PAINT_CA_FILE");
     if (mbedtls_x509_crt_parse_file(&trust_, file ? file : "paint-ca.pem") != 0)
-        throw std::runtime_error("Укажите сертификат центра сертификации сервера в PAINT_CA_FILE.");
+        throw std::runtime_error("Не удалось прочитать сертификат. Запустите сервер и клиент из одной папки.");
     if (mbedtls_ctr_drbg_seed(&random_, mbedtls_entropy_func, &entropy_, nullptr, 0) ||
         mbedtls_ssl_config_defaults(&config_, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
                                     MBEDTLS_SSL_PRESET_DEFAULT))
