@@ -9,6 +9,8 @@
 
 namespace client {
 
+// Одно неверное обязательное поле делает всё сообщение непригодным.
+// Исключение поднимается до обработчика ошибок сеанса.
 inline void requireField(bool valid) {
     if (!valid)
         throw std::invalid_argument("Некорректное сообщение протокола v1.");
@@ -25,6 +27,8 @@ public:
         return token;
     }
 
+    // Оператор quoted разбирает экранирование внутри строк. Это позволяет
+    // прочитать имя с пробелами как одно поле, сохранив границы соседних полей.
     std::string text() {
         std::string value;
         requireField(bool(input_ >> std::quoted(value)));
@@ -37,6 +41,8 @@ public:
         return value;
     }
 
+    // Вызывающий код задаёт смысл диапазона. Для координаты x это 0…19,
+    // а для цвета клетки допустимы только 0, 1 и 2.
     int number(int low = 0, int high = INT_MAX) {
         const auto token = word();
         int n = 0;
@@ -47,12 +53,15 @@ public:
         return n;
     }
 
+    // Номер матча нужен для сравнения на равенство. Храним цифры строкой,
+    // чтобы большой идентификатор сервера не переполнил клиентский int.
     std::string matchId() {
         const auto id = word();
         requireField(id.size() <= 32 && id.find_first_not_of("0123456789") == std::string::npos);
         return id;
     }
 
+    // После последнего поля разрешены только пробельные символы.
     void end() { requireField((input_ >> std::ws).eof()); }
 
 private:
