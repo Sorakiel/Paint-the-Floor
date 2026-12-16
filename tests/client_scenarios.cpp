@@ -18,6 +18,8 @@ void check(bool condition, const char* message) {
 }
 
 using Examples = std::map<std::string, std::string>;
+// Общие примеры связывают проверку клиента с текстовым протоколом проекта.
+// Тест подставляет готовые ответы сервера и сверяет исходящие команды.
 Examples loadExamples(const char* path) {
     std::ifstream input(path);
     check(input.is_open(), "Cannot open exchange.txt");
@@ -32,6 +34,8 @@ Examples loadExamples(const char* path) {
     return examples;
 }
 
+// Входящую очередь наполняет сам сценарий. Исходящие команды записываются отдельно,
+// что позволяет заметить лишнюю отправку даже при правильном состоянии экрана.
 class Replay : public Transport {
 public:
     std::deque<std::string> incoming;
@@ -53,6 +57,8 @@ std::string snapshot(const std::string& type, int tick, const std::string& board
     return type + " 1 1 " + std::to_string(tick) + " 60000 20 15 100 " + board + players;
 }
 
+// Проходим сеанс по шагам и проверяем состояние после обработки сообщений.
+// Для воспроизведения запоздалых пакетов достаточно изменить порядок в очереди.
 void replayExamples(const Examples& ex) {
     Replay wire;
     Session s(wire);
@@ -80,6 +86,8 @@ void replayExamples(const Examples& ex) {
     wire.incoming.push_back(snapshot("MATCH_START", 0, neutral));
     s.poll();
     check(s.phase == Phase::Match && s.match.players[1].x == 19, "snapshot and positions");
+    // Повторное нажатие того же направления не должно создавать новую команду.
+    // Остановка меняет направление, поэтому ей нужен следующий номер.
     s.move("right");
     check(wire.outgoing.back() == ex.at("input"), "INPUT fixture");
     const auto count = wire.outgoing.size();
@@ -140,6 +148,8 @@ void replayExamples(const Examples& ex) {
     check(s.phase == Phase::Offline && !s.error.empty(), "bad message leaves an actionable error");
 }
 
+// Replay не реализует защищённое подключение. Первый сценарий проверяет,
+// что при такой ошибке пароль не попадёт в обычную очередь команд.
 void bonusScenarios(const Examples& ex) {
     Replay wire;
     Session s(wire);
@@ -163,6 +173,8 @@ void bonusScenarios(const Examples& ex) {
     wire.incoming.push_back(R"(ACHIEVEMENT "20 cells")");
     s.poll();
     check(!s.awardsPending && s.awards.size() == 2 && s.newAward == "20 cells", "server award once");
+    // Сначала имитируем отказ сервера, затем успешный просмотр. Так проверяем,
+    // что ошибка снимает блокировку запроса и зритель может попробовать снова.
     s.watch(1);
     wire.incoming.push_back(R"(ERROR UNKNOWN_TYPE "Unknown command")");
     s.poll();
@@ -196,6 +208,8 @@ void bonusScenarios(const Examples& ex) {
     check(s.roomChat.empty() && s.lobbyChat.empty() && s.awards.empty(), "clear on logout");
 }
 
+// Здесь ответы формирует уже MockTransport. Подменяем только источник времени,
+// чтобы проверить движение, завершение раунда и рейтинг без ожидания по таймеру.
 void localRounds() {
     MockTransport::Clock::time_point now{};
     MockTransport mock([&] { return now; });
@@ -223,6 +237,8 @@ void localRounds() {
     check(s.phase == Phase::Match && s.match.players[0].id == s.playerId && s.match.remainingMs == 60000,
           "host starts");
     s.move("right");
+    // Сдвиг времени на 300 мс моделирует три шага по 100 мс между двумя опросами.
+    // Направление при этом было задано единственной командой.
     now += 300ms;
     s.poll();
     check(s.match.players[0].x == 3 && s.match.players[0].score == 3, "held input paints across ticks");
@@ -311,6 +327,8 @@ void localRounds() {
 
 } // namespace
 
+// Точка входа запускает группы проверок. Исключение из check превращается
+// в сообщение об ошибке и ненулевой код завершения для CTest.
 int main(int argc, char** argv) {
     try {
         check(argc == 2, "Pass exchange.txt as the first argument");
