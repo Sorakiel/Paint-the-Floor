@@ -9,13 +9,15 @@
 
 ## Сборка и быстрый запуск на Windows
 
-Нужны Visual Studio 2022 с компонентом «Разработка классических приложений на C++», CMake 3.20+ и vcpkg.
-В PowerShell из корня проекта укажите путь к установленному vcpkg. CMake загрузит SFML и Mbed TLS при первой настройке.
+Нужны Windows x64, Visual Studio с компонентом «Разработка классических приложений на C++»
+и CMake с поддержкой установленной версии Visual Studio (3.21+ для VS 2022, 4.2+ для VS 2026).
+При первой настройке CMake скачает зависимости в `build/_deps`. Для этого нужен интернет.
+При сборке CMake скопирует `libsodium.dll` рядом с сервером.
+
+В PowerShell из корня проекта выполните
 
 ```powershell
-$env:VCPKG_ROOT = "C:\vcpkg"
-& "$env:VCPKG_ROOT\vcpkg.exe" install libsodium:x64-windows
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DPAINT_BUILD_CLIENT=ON "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake -S . -B build
 cmake --build build --config Release --parallel
 ```
 
@@ -61,7 +63,6 @@ $env:PAINT_DB_KEY_FILE = "$PWD/database.key"
 ```
 
 Первую команду запустите в отдельном терминале, вторую — в двух других.
-При сборке MinGW exe обычно находятся непосредственно в `build/`.
 Вместо 127.0.0.1 укажите IPv4/имя компьютера сервера при проверке по локальной сети.
 
 CLI сервера: `paint_server [port] [bind-address] [scores-file] [round-ms]`.

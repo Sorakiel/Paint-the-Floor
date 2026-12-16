@@ -19,11 +19,25 @@ if(PAINT_BUILD_CLIENT)
     add_subdirectory(client)
 endif()
 
-find_path(SODIUM_INCLUDE_DIR sodium.h REQUIRED)
-find_library(SODIUM_LIBRARY NAMES sodium libsodium REQUIRED)
+# v143 в пути обозначает каталог готовой DLL в архиве, а не выбор компилятора проекта.
+FetchContent_Declare(libsodium
+    URL https://download.libsodium.org/libsodium/releases/libsodium-1.0.22-msvc.zip
+    URL_HASH SHA256=3e03a726fac4bc09cb61d8f29d658ef7a5eca0811de59082130414f7ca2e4279)
+FetchContent_MakeAvailable(libsodium)
+
+function(link_sodium target)
+    set(sodium_dir "${libsodium_SOURCE_DIR}/x64/$<IF:$<CONFIG:Debug>,Debug,Release>/v143/dynamic")
+    target_include_directories(${target} PRIVATE "${libsodium_SOURCE_DIR}/include")
+    target_link_libraries(${target} PRIVATE "${sodium_dir}/libsodium.lib")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${sodium_dir}/libsodium.dll" "$<TARGET_FILE_DIR:${target}>"
+        VERBATIM)
+endfunction()
+
 add_executable(paint_server server/main.cpp)
-target_include_directories(paint_server PRIVATE ${SODIUM_INCLUDE_DIR})
-target_link_libraries(paint_server PRIVATE paint_socket ${SODIUM_LIBRARY} MbedTLS::mbedtls)
+link_sodium(paint_server)
+target_link_libraries(paint_server PRIVATE paint_socket MbedTLS::mbedtls)
 
 add_executable(paint_console server/console.cpp)
 target_link_libraries(paint_console PRIVATE paint_socket Threads::Threads)
@@ -36,8 +50,9 @@ if(BUILD_TESTING)
     target_include_directories(paint_protocol_integration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(paint_protocol_integration PRIVATE paint_socket)
     add_executable(paint_bonus_tests tests/bonuses.cpp)
-    target_include_directories(paint_bonus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${SODIUM_INCLUDE_DIR})
-    target_link_libraries(paint_bonus_tests PRIVATE paint_socket ${SODIUM_LIBRARY})
+    target_include_directories(paint_bonus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(paint_bonus_tests PRIVATE paint_socket)
+    link_sodium(paint_bonus_tests)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_test(NAME bonuses COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_core.py $<TARGET_FILE:paint_bonus_tests>)
     add_test(NAME core COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_core.py $<TARGET_FILE:paint_tests>)
