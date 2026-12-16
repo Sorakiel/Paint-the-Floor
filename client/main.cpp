@@ -12,6 +12,8 @@
 namespace {
 using namespace client;
 
+// Поля формы используют символы SFML. На границе с протоколом кодируем их
+// в UTF-8, чтобы сервер получил тот же текст, включая кириллицу.
 std::string utf8(const sf::String& value) {
     const auto bytes = value.toUtf8();
     return {bytes.begin(), bytes.end()};
@@ -36,6 +38,8 @@ bool loadFont(sf::Font& font) {
     return false;
 }
 
+// У каждой фазы есть основной экран. Например, из рейтинга возвращаемся
+// в лобби или к итогу в зависимости от текущего состояния сеанса.
 Screen home(Phase p) {
     switch (p) {
         case Phase::Offline:
@@ -77,6 +81,8 @@ class ClientWindow {
   public:
     explicit ClientWindow(Transport& transport) : session_(transport) {}
 
+    // За кадр обрабатываем события окна, затем читаем сеть и рисуем обновлённую модель.
+    // Любой из первых двух шагов может сменить фазу, поэтому следим за ней после обоих.
     void run(sf::RenderWindow& window, const sf::Font& font) {
         while (window.isOpen()) {
             sf::Event event{};
@@ -99,6 +105,8 @@ class ClientWindow {
     Phase previous_ = Phase::Offline;
     std::vector<sf::Keyboard::Key> held_;
 
+    // Смена страницы сбрасывает состояние редактирования. В частности, пароль
+    // не должен оставаться в форме после перехода на другой экран.
     void page(Screen screen) {
         view_.password.clear();
         view_.draft.clear();
@@ -108,6 +116,8 @@ class ClientWindow {
         view_.selectAll = false;
     }
 
+    // Если фаза осталась прежней, сохраняем открытый пользователем экран. Иначе
+    // обычное обновление списка комнат могло бы закрыть чат или рейтинг.
     void followSession() {
         if (previous_ == session_.phase)
             return;
@@ -150,6 +160,8 @@ class ClientWindow {
         view_.focus = 0;
     }
 
+    // Для аккаунта используем защищённый порт. Значение в поле обычного подключения
+    // оставляем без изменений, чтобы после выхода можно было снова войти гостем.
     void accountSubmit() {
         if (view_.login.isEmpty() || view_.password.isEmpty()) {
             view_.notice = L"Заполните логин и пароль.";
@@ -164,6 +176,8 @@ class ClientWindow {
         view_.password.clear();
     }
 
+    // Мышь и клавиатура выбирают действия из одного набора кнопок. Здесь действия
+    // интерфейса превращаются в переходы между страницами или команды Session.
     void act(const Button& button) {
         if (!button.enabled)
             return;
@@ -247,6 +261,8 @@ class ClientWindow {
         }
     }
 
+    // Текст вводится символами, а не физическими кодами клавиш. Это сохраняет
+    // раскладку пользователя. Ограничения в байтах проверяются при отправке.
     void text(const sf::String& input) {
         auto& value = fieldValue(view_, view_.focus);
         for (auto ch : input) {
@@ -263,6 +279,8 @@ class ClientWindow {
         }
     }
 
+    // Приоритет у последней нажатой клавиши. Если удерживать вправо, нажать вверх
+    // и отпустить вверх, снова пойдём вправо. Пустой список означает остановку.
     void movement(sf::Keyboard::Key key, bool pressed) {
         auto it = std::find(held_.begin(), held_.end(), key);
         if (pressed && it == held_.end())
@@ -277,6 +295,8 @@ class ClientWindow {
             window.close();
             return;
         }
+        // После переключения окна событие отпускания клавиши может не дойти.
+        // Явно останавливаем игрока, чтобы сервер не продолжил движение.
         if (e.type == sf::Event::LostFocus) {
             held_.clear();
             session_.move("stop");
@@ -347,6 +367,8 @@ class ClientWindow {
 
 } // namespace
 
+// Транспорт выбирается один раз при запуске. И с --mock, и с реальным сервером
+// дальше работают одни и те же ClientWindow и Session.
 int main(int argc, char** argv) {
     sf::Font font;
     if (!loadFont(font)) {
