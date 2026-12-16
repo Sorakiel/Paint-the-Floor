@@ -32,6 +32,8 @@ def run(server, certificate, private_key):
             a.until('WELCOME')
             b = Peer(port)
             peers.append(b)
+            # Гость пытается занять имя только что созданного аккаунта.
+            # После отказа то же соединение можно использовать с другим именем.
             b.send('HELLO 1 "NetworkUser"')
             assert b.until('ERROR')['code'] == 'AUTH'
             b.send('HELLO 1 "Guest"')
@@ -49,6 +51,8 @@ def run(server, certificate, private_key):
                 udp.connect(('127.0.0.1', offer['port']))
                 udp.settimeout(0.25)
                 prefix = f"UDP {offer['token']} "
+                # На чужой токен сервер не должен отвечать. Только после таймаута
+                # повторяем привязку с токеном из UDP_OFFER.
                 udp.send(b'UDP invalid BIND')
                 try:
                     udp.recv(4096)
@@ -58,6 +62,7 @@ def run(server, certificate, private_key):
                 udp.send((prefix + 'BIND').encode())
                 assert udp.recv(4096).decode() == prefix + 'READY'
                 a.send('UDP_ON')
+                # Имитируем потерю подтверждения и повторяем ввод с прежним номером.
                 udp.send((prefix + 'INPUT 1 right').encode())
                 udp.send((prefix + 'INPUT 1 right').encode())
                 received = []
@@ -69,6 +74,8 @@ def run(server, certificate, private_key):
                         pass
                 assert prefix + 'ACK 1' in received
                 assert any(s.startswith(prefix + 'MATCH_DELTA ') for s in received)
+                # После отключения UDP ждём по TCP и полный снимок, и следующую дельту.
+                # Так проверяем, что обычные обновления тоже вернулись на TCP.
                 a.send('UDP_OFF')
                 a.send('INPUT 2 stop')
                 a.send('SYNC')

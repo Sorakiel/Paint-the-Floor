@@ -37,6 +37,8 @@ class Scores {
     function<string()> read_;
     function<void(const string &)> write_;
     void append(const string &text) {
+        // Для зашифрованной базы дописываем строку к содержимому в памяти
+        // и сохраняем новый снимок целиком.
         if (write_) {
             write_(read_() + text);
             return;
@@ -67,6 +69,8 @@ class Scores {
         while (getline(input, line)) {
             istringstream row(line);
             Result result;
+            // Достижения и результаты хранятся вместе. Строки AWARD разбираем
+            // отдельно, чтобы они не попадали в таблицу очков.
             if (line.rfind("AWARD ", 0) == 0) {
                 string type, player, name;
                 row >> type >> quoted(player) >> quoted(name) >> ws;
@@ -85,6 +89,8 @@ class Scores {
             int id = stoi(result.id, &end);
             if (end != result.id.size() || id < 1 || id == 2147483647)
                 throw runtime_error("Invalid match ID in scores file");
+            // Матчи могут завершиться в другом порядке, чем начались. После запуска
+            // продолжаем нумерацию с числа, следующего за наибольшим сохранённым ID.
             next_id_ = max(next_id_, id + 1);
             matches_.push_back(result);
         }
@@ -128,6 +134,8 @@ class Scores {
 
     vector<Score> top() const {
         vector<Score> scores;
+        // В рейтинг попадают результаты обоих участников каждого матча.
+        // Один игрок может занять несколько мест в первой десятке.
         for (const auto &match : matches_)
             for (int i = 0; i < 2; ++i)
                 scores.push_back({match.names[i], match.points[i], match.id, match.time});

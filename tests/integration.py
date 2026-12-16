@@ -92,6 +92,8 @@ class Peer:
     def send(self, message=None, **value):
         self.sock.sendall(frame(message if message is not None else value))
 
+    # Читаем ровно запрошенное число байтов, чтобы при разборе заголовка
+    # не забрать часть тела сообщения.
     def exact(self, count):
         data = bytearray()
         while len(data) < count:
@@ -128,6 +130,7 @@ def start(binary, scores_file):
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
+    # После перезапуска серверу понадобится тот же ключ для чтения рейтинга.
     key = pathlib.Path(str(scores_file) + '.key')
     if not key.exists():
         key.write_bytes(secrets.token_bytes(32))
@@ -223,6 +226,8 @@ def run(server, console):
             assert result['tick'] == 17
             deltas = [v for v in a.seen if v['type'] == 'MATCH_DELTA' and v['room_id'] == room1]
             assert deltas == [v for v in b.seen if v['type'] == 'MATCH_DELTA' and v['room_id'] == room1]
+            # Восстанавливаем поле по изменениям с начала матча. Сравниваем его
+            # со снимком именно на том тике, когда сервер обработал SYNC.
             board = state['board'][:]
             for tick, delta in enumerate(deltas, 1):
                 assert delta['tick'] == tick

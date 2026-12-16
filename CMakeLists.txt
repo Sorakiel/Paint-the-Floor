@@ -5,6 +5,8 @@ find_package(Threads REQUIRED)
 option(BUILD_TESTING "Собирать вспомогательные проверки (нужен Python)" OFF)
 include(CTest)
 
+# Через INTERFACE передаём общие настройки Winsock всем целям,
+# которые подключают paint_socket. Отдельный файл библиотеки не создаётся.
 add_library(paint_socket INTERFACE)
 target_compile_features(paint_socket INTERFACE cxx_std_17)
 if(MSVC)
@@ -25,6 +27,8 @@ FetchContent_Declare(libsodium
     URL_HASH SHA256=3e03a726fac4bc09cb61d8f29d658ef7a5eca0811de59082130414f7ca2e4279)
 FetchContent_MakeAvailable(libsodium)
 
+# Для каждой конфигурации берём .lib и DLL из одного каталога.
+# После сборки копируем DLL рядом с программой, чтобы Windows нашла её при запуске.
 function(link_sodium target)
     set(sodium_dir "${libsodium_SOURCE_DIR}/x64/$<IF:$<CONFIG:Debug>,Debug,Release>/v143/dynamic")
     target_include_directories(${target} PRIVATE "${libsodium_SOURCE_DIR}/include")
@@ -46,6 +50,8 @@ if(BUILD_TESTING)
     add_executable(paint_tests tests/unit.cpp)
     target_include_directories(paint_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(paint_tests PRIVATE paint_socket)
+    # Для проверки обмена с сервером достаточно логики клиентского сеанса.
+    # Окно SFML и сетевое соединение в этом тесте не нужны.
     add_executable(paint_protocol_integration tests/protocol_integration.cpp client/session.cpp client/connection.cpp)
     target_include_directories(paint_protocol_integration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(paint_protocol_integration PRIVATE paint_socket)

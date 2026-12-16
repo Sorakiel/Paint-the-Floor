@@ -80,6 +80,8 @@ void run(const string &scores_file) {
         for (auto *session : clients)
             session->poll();
     };
+    // Переводим часы сервера вручную. За один вызов могут пройти несколько
+    // тиков, после которых все клиенты разбирают накопившиеся сообщения.
     auto advance = [&](int milliseconds) {
         now += chrono::milliseconds(milliseconds);
         server.tick(now);
@@ -130,6 +132,8 @@ void run(const string &scores_file) {
           "Disconnected match is not ranked");
     check(a.phase == client::Phase::Match && b.phase == client::Phase::Match,
           "Other match continues");
+    // Раунд длится секунду. При шаге 100 мс последний ход приходится на 900 мс,
+    // поэтому к финалу у каждого игрока первой комнаты по девять очков.
     advance(800);
     check(a.phase == client::Phase::Result && b.phase == client::Phase::Result, "Timeout result");
     check(a.match.ranked && a.match.winner == 0 && a.match.cells == b.match.cells, "Ranked draw");

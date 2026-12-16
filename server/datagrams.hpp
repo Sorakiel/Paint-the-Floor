@@ -41,6 +41,8 @@ class Datagrams {
     }
     ~Datagrams() { closesocket(socket_); }
     void remove(int id) { links_.erase(id); }
+    // Берём номер комнаты и ID матча из MATCH_START. Для каждого игрока
+    // создаём свой токен, даже если оба подключились с одного IP.
     string offer(int id, SOCKET tcp, const string &start) {
         istringstream input(start);
         string type, match;
@@ -67,6 +69,8 @@ class Datagrams {
             return true;
         }
         auto it = links_.find(id);
+        // BIND запоминает адрес для ответов. Переводим дельты на UDP только
+        // после того, как клиент получил READY и прислал UDP_ON по TCP.
         if (it != links_.end()) it->second.active = it->second.bound;
         return true;
     }
@@ -77,6 +81,8 @@ class Datagrams {
         return true;
     }
     void poll(const function<void(int, const string &)> &input) {
+        // После 32 пакетов возвращаем управление общему циклу, чтобы успеть
+        // обработать TCP-соединения и очередной игровой тик.
         for (int i = 0; i < 32; ++i) {
             char data[4096];
             sockaddr_in peer{};
@@ -90,6 +96,8 @@ class Datagrams {
             for (auto &[id, link] : links_) {
                 if (token != link.token || peer.sin_addr.s_addr != link.ip) continue;
                 if (command == "BIND" && (packet >> ws).eof()) {
+                    // Если READY потерялся, клиент может повторить BIND с того же порта.
+                    // Первую привязку сохраняем до конца работы с этим токеном.
                     if (link.bound && (peer.sin_port != link.address.sin_port)) break;
                     link.address = peer;
                     link.bound = true;
@@ -102,6 +110,8 @@ class Datagrams {
                         (direction != "up" && direction != "down" && direction != "left" &&
                          direction != "right" && direction != "stop"))
                         break;
+                    // Повторный INPUT тоже получает ACK. По номеру seq игра сама определит,
+                    // нужно ли менять направление или команда уже устарела.
                     input(id, "INPUT " + seq + " " + direction);
                     send_packet(link, "ACK " + seq);
                 }

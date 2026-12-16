@@ -44,11 +44,14 @@ class Decoder {
         uint32_t size = 0;
         for (int i = 0; i < 4; ++i)
             size = (size << 8) | static_cast<unsigned char>(bytes_[i]);
+        // Проверяем длину сразу после чтения заголовка. При неверном размере
+        // нет смысла ждать, пока придёт всё тело сообщения.
         if (size == 0 || size > max_frame)
             throw runtime_error("Invalid frame length");
         if (bytes_.size() < size + 4)
             return false;
         value = bytes_.substr(4, size);
+        // Одно чтение могло захватить начало следующего кадра. Оставляем его в буфере.
         bytes_.erase(0, size + 4);
         return true;
     }
@@ -82,6 +85,7 @@ class Outbox {
     void consume(size_t size) {
         offset_ += size;
         bytes_ -= size;
+        // Пока кадр отправлен лишь частично, он остаётся первым в очереди.
         if (offset_ == frames_.front().size()) {
             frames_.pop_front();
             offset_ = 0;

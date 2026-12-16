@@ -26,6 +26,8 @@ inline const char *databaseKey(const string &scores) {
     if (const char *path = getenv("PAINT_DB_KEY_FILE")) return path;
     const char *path = "database.key";
     if (filesystem::exists(path)) return path;
+    // Если сохранилась хотя бы одна база или её резервная копия, нужен
+    // прежний ключ. С новым ключом прочитать эти данные не получится.
     for (const auto &file : {scores, scores + ".accounts.db"})
         if (filesystem::exists(file) || filesystem::exists(file + ".bak") ||
             filesystem::exists(file + ".tmp"))
@@ -76,6 +78,8 @@ inline void localCertificate(mbedtls_pk_context &key, mbedtls_ctr_drbg_context &
                   mbedtls_pk_write_key_pem(&key, secret, sizeof(secret));
     mbedtls_x509write_crt_free(&crt);
     if (failed) throw runtime_error("Cannot generate localhost certificate");
+    // Закрытый ключ остаётся на сервере. Для проверки сертификата клиенту
+    // достаточно файла paint-ca.pem.
     create("paint-tls.key", secret, strlen(reinterpret_cast<char *>(secret)));
     sodium_memzero(secret, sizeof(secret));
     create("paint-ca.pem", pem, strlen(reinterpret_cast<char *>(pem)));

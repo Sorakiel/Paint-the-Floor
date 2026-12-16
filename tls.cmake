@@ -2,6 +2,8 @@ include(FetchContent)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
+# Сервер и графический клиент используют одну сборку Mbed TLS.
+# Отключаем примеры и тесты самой библиотеки.
 set(ENABLE_PROGRAMS OFF CACHE BOOL "Build Mbed TLS programs")
 set(ENABLE_TESTING OFF CACHE BOOL "Build Mbed TLS tests")
 set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "Treat Mbed TLS warnings as errors")
