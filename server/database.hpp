@@ -26,6 +26,8 @@ class Database {
     ~Database() { sodium_memzero(key_.data(), key_.size()); }
     string read(const string &path) const {
         if (!filesystem::exists(path)) {
+            // Если сервер остановился между двумя переименованиями файлов,
+            // на месте основной базы ничего нет, но предыдущий снимок остался в .bak.
             if (filesystem::exists(path + ".bak"))
                 filesystem::copy_file(path + ".bak", path);
             else
@@ -39,6 +41,8 @@ class Database {
         if (data.size() < header + crypto_secretbox_MACBYTES)
             throw runtime_error("Invalid database");
         string plain(data.size() - header - crypto_secretbox_MACBYTES, '\0');
+        // Первые байты содержат nonce. Проверяем целостность оставшейся части
+        // при расшифровке, до разбора записей базы.
         if (crypto_secretbox_open_easy(
                 reinterpret_cast<unsigned char *>(plain.data()),
                 reinterpret_cast<const unsigned char *>(data.data() + header), data.size() - header,
@@ -86,6 +90,8 @@ class Accounts {
         for (unsigned char c : name)
             if (c < 32 || c == 127) return false;
         auto found = hashes_.find(name);
+        // В строке хеша уже есть соль и параметры Argon2id. При входе
+        // библиотека берёт их из сохранённой записи.
         if (!signup)
             return found != hashes_.end() &&
                    crypto_pwhash_str_verify(found->second.c_str(), password.data(),
@@ -96,6 +102,8 @@ class Accounts {
                                   crypto_pwhash_OPSLIMIT_INTERACTIVE,
                                   crypto_pwhash_MEMLIMIT_INTERACTIVE, crypto_pwhash_ALG_ARGON2ID13))
             throw runtime_error("Cannot hash password");
+        // Собираем новый список отдельно. Аккаунт появится в памяти сервера
+        // только после успешной записи на диск.
         auto updated = hashes_;
         updated[name] = hash;
         ostringstream out;

@@ -55,6 +55,8 @@ inline SOCKET open_tcp(const char *host, const char *port, bool listener) {
     if (error != 0) {
         throw runtime_error("getaddrinfo failed (" + to_string(error) + ")");
     }
+    // Одному имени могут соответствовать несколько адресов. При неудаче
+    // закрываем сокет и пробуем следующий адрес из списка.
     const unique_ptr<addrinfo, decltype(&freeaddrinfo)> addresses(raw, freeaddrinfo);
     for (auto *address = addresses.get(); address; address = address->ai_next) {
         SOCKET socket = ::socket(address->ai_family, address->ai_socktype, address->ai_protocol);
@@ -68,6 +70,7 @@ inline SOCKET open_tcp(const char *host, const char *port, bool listener) {
             continue;
         }
 
+        // До вызова bind просим Winsock закрепить адрес и порт за этим сервером.
         const int enabled = 1;
         if (setsockopt(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
                        reinterpret_cast<const char *>(&enabled), sizeof(enabled)) != 0) {

@@ -112,6 +112,8 @@ class Lobby {
         if (!session.room) return;
         int id = session.room;
         auto &room = rooms_.at(id);
+        // Выход зрителя меняет только список рассылки. Матч продолжается,
+        // пока в нём остаются оба игрока.
         if (session.watching) {
             auto &viewers = room.viewers;
             viewers.erase(remove(viewers.begin(), viewers.end(), player_id), viewers.end());
@@ -144,6 +146,8 @@ class Lobby {
         istringstream in(text);
         string type;
         require(bool(in >> type), "BAD_REQUEST", "Empty command");
+        // Признак защищённого соединения задаёт сервер при подключении.
+        // Проверяем его до разбора логина и пароля.
         if (type == "REGISTER" || type == "LOGIN") {
             require(session.name.empty() && secure_[player_id] && bool(authenticate_), "BAD_STATE",
                     "TLS required");
@@ -162,6 +166,8 @@ class Lobby {
             send_(player_id, "WELCOME 1 " + to_string(player_id));
             return;
         }
+        // Гость входит по имени без пароля. Если имя уже закреплено за аккаунтом,
+        // войти под ним можно только через LOGIN.
         if (type == "HELLO") {
             require(session.name.empty(), "BAD_STATE", "HELLO already received");
             int version = number(in);
@@ -179,6 +185,8 @@ class Lobby {
             return;
         }
         require(!session.name.empty(), "BAD_STATE", "Send HELLO first");
+        // Номер комнаты в сообщении сверяем с текущей комнатой отправителя.
+        // В общий чат попадают только сообщения тех, кто сейчас в лобби.
         if (type == "CHAT") {
             int room = number(in);
             string text;
@@ -200,6 +208,8 @@ class Lobby {
             require(rooms_.count(id) && rooms_.at(id).match, "ROOM_NOT_FOUND", "No active match");
             session.room = id;
             session.watching = true;
+            // Зритель пропустил начало игры. Отправляем ему всё поле на текущем тике,
+            // чтобы дальше он мог применять те же изменения, что и игроки.
             rooms_.at(id).viewers.push_back(player_id);
             send_(player_id, rooms_.at(id).match->snapshot(id, "MATCH_SNAPSHOT", now));
         } else if (type == "ACHIEVEMENTS") {
@@ -247,6 +257,8 @@ class Lobby {
             int id = session.room;
             auto &room = rooms_.at(id);
             room_state(id);
+            // Один игрок может нажать «Готов» ещё до прихода второго.
+            // Запускаем таймер, когда готовность подтвердили оба.
             if (room.players.size() == 2 && sessions_.at(room.players[0]).ready &&
                 sessions_.at(room.players[1]).ready) {
                 int first_player_id = room.players[0], second_player_id = room.players[1];
@@ -265,6 +277,8 @@ class Lobby {
             require(session.room != 0 && rooms_.at(session.room).match != nullptr, "BAD_STATE",
                     "INPUT/SYNC requires an active match");
             auto &match = *rooms_.at(session.room).match;
+            // Запросить поле заново может и зритель. Право управлять персонажем
+            // проверяем отдельно при обработке INPUT.
             if (type == "SYNC") {
                 end_message(in);
                 send_(player_id, match.snapshot(session.room, "MATCH_SNAPSHOT", now));
@@ -330,6 +344,8 @@ class Lobby {
             }
             if (match.ended(now)) finished.push_back(entry.first);
         }
+        // finish удаляет комнату из rooms_. Сначала завершаем обход, чтобы
+        // не удалить элемент, на который указывает текущий итератор.
         for (int id : finished)
             finish(id, "timeout");
     }

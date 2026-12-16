@@ -39,6 +39,8 @@ void receive_data(Peer &peer, game::Clock::time_point now) {
         int error = WSAGetLastError();
         if (error != WSAEWOULDBLOCK && error != WSAEINTR) peer.dead = true;
     } else {
+        // Отсчитываем время с первого фрагмента. Если каждый байт продлевал бы срок,
+        // клиент мог бы держать незаконченный кадр в буфере сколько угодно.
         if (!peer.input.pending()) peer.frame_started = now;
         try {
             peer.input.append(buffer, static_cast<size_t>(size));
@@ -50,6 +52,8 @@ void receive_data(Peer &peer, game::Clock::time_point now) {
 
 // За один проход отправляем доступную часть очереди; остаток уйдёт позже.
 void send_pending(Peer &peer) {
+    // После WANT_READ или WANT_WRITE повторяем запись с тем же размером блока.
+    // Сдвигаем очередь только после подтверждения от Mbed TLS.
     if (peer.tls && !peer.tls_write_size)
         peer.tls_write_size = min<int>(16384, int(peer.output.size()));
     int sent = peer.tls ? peer.tls->write(peer.output.data(), peer.tls_write_size)
@@ -96,10 +100,14 @@ int run(const char *port, const char *address, const string &scores_file, int du
         auto send_message = [&](int player_id, const string &message) {
             auto it = peers.find(player_id);
             if (it == peers.end() || it->second.dead) return;
+            // По UDP могут уйти только изменения карты. Пока клиент не включил UDP,
+            // они попадают в ту же очередь TCP, что и остальные сообщения.
             if (message.rfind("MATCH_DELTA ", 0) == 0 &&
                 datagrams.delta(player_id, message))
                 return;
             if (!it->second.output.push(message)) it->second.dead = true;
+            // Сначала клиент получает начальное поле и ID матча. Следом отправляем
+            // параметры UDP, чтобы клиент мог связать их с этим матчем.
             if (message.rfind("MATCH_START ", 0) == 0) {
                 if (!it->second.output.push(datagrams.offer(player_id, it->second.socket, message)))
                     it->second.dead = true;
@@ -179,6 +187,8 @@ int run(const char *port, const char *address, const string &scores_file, int du
                     peer.dead = true;
                     continue;
                 }
+                // Пока идёт согласование TLS, байты сокета обрабатывает Mbed TLS.
+                // К разбору игровых команд переходим после завершения рукопожатия.
                 if (peer.tls && !peer.tls->ready) {
                     try {
                         peer.tls->handshake();
@@ -189,8 +199,12 @@ int run(const char *port, const char *address, const string &scores_file, int du
                 }
                 // Повреждённый кадр отключает только его отправителя. Ошибка файла рейтинга
                 // прерывает сервер.
+                // В Mbed TLS могут оставаться данные от прошлого чтения, даже если
+                // с момента вызова select в сокет ничего не поступило.
                 if (FD_ISSET(peer.socket, &reads) || (peer.tls && peer.tls->buffered()))
                     receive_data(peer, now);
+                // Ограничиваем число команд одного клиента за проход. Остаток буфера
+                // разберём на следующем проходе, даже если новых данных не будет.
                 for (int i = 0; i < 32 && !peer.dead; ++i) {
                     string message;
                     try {

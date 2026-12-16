@@ -62,6 +62,8 @@ class Match {
                 << ' ' << player.y << ' ' << player.score;
         }
     }
+    // При старте и повторной синхронизации передаём поле целиком.
+    // Цвет занимает одну цифру, поэтому между клетками нет разделителей.
     string snapshot(int room, const char *type, Clock::time_point now) const {
         ostringstream out;
         out << type << ' ' << room << ' ' << id << ' ' << tick << ' ' << remaining(now) << ' '
@@ -88,6 +90,7 @@ class Match {
             if (player.direction == "down") ++y;
             if (player.direction == "left") --x;
             if (player.direction == "right") ++x;
+            // Если шаг выводит игрока за границу, его целью остаётся текущая клетка.
             if (x < 0 || x >= width || y < 0 || y >= height) {
                 x = player.x;
                 y = player.y;
@@ -119,16 +122,22 @@ class Match {
             cells.push_back({player.x, player.y, color});
         }
         ++tick;
+        // Прибавляем интервал к запланированному времени тика. Если сервер
+        // задержался, он сможет выполнить несколько шагов подряд без сдвига таймера.
         next_tick += chrono::milliseconds(tick_ms);
         return cells;
     }
     string delta(int room, const vector<Cell> &cells) const {
         ostringstream out;
+        // После step значение next_tick уже указывает на следующий шаг.
+        // Остаток времени в дельте относится к только что выполненному шагу.
         auto at = next_tick - chrono::milliseconds(tick_ms);
         out << "MATCH_DELTA " << room << ' ' << id << ' ' << tick << ' ' << remaining(at) << ' '
             << cells.size();
         for (const auto &cell : cells)
             out << ' ' << cell.x << ' ' << cell.y << ' ' << cell.color;
+        // Даже при пустом списке клеток игрок мог пройти по своему цвету.
+        // Координаты обоих игроков передаём на каждом тике.
         write_players(out);
         return out.str();
     }

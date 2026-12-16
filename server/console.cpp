@@ -42,6 +42,8 @@ string command(const string &line, int &seq) {
         return "TOP_SCORES";
     if (cmd == "sync")
         return "SYNC";
+    // Каждая смена направления, включая остановку, получает новый номер.
+    // Сервер удерживает последнее направление между тиками.
     if (cmd == "up" || cmd == "down" || cmd == "left" || cmd == "right" || cmd == "stop")
         return "INPUT " + to_string(++seq) + " " + cmd;
     // Заглавные имена позволяют отправить сообщение протокола напрямую.
@@ -112,6 +114,8 @@ int main(int argc, char *argv[]) {
                 }
             }
             connected = false;
+            // Прерываем ожидание в recv, чтобы поток чтения мог завершиться,
+            // даже если сервер больше ничего не пришлёт.
             shutdown(socket, SD_BOTH);
             receiver.join();
         } catch (...) {

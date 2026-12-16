@@ -22,6 +22,8 @@ void framing() {
         string out;
         d.append(bytes.data(), split);
         check(!d.next(out), "Premature frame");
+        // Вместе с концом первого кадра отдаём сразу весь второй.
+        // Декодер должен вернуть их по очереди без дополнительного чтения.
         auto rest = bytes.substr(split) + bytes;
         d.append(rest.data(), rest.size());
         check(d.next(out) && out == sample, "Fragment decode");
@@ -59,6 +61,8 @@ void rules() {
     m.input(1, 1, "right");
     auto d = m.step();
     check(m.players[0].x == 1 && m.players[0].score == 1 && d.size() == 1, "Capture");
+    // Меняем направление, но повторяем старый номер команды.
+    // Если сервер отбросил повтор, игрок продолжит идти вправо.
     m.input(1, 1, "left");
     m.step();
     check(m.players[0].x == 2, "Duplicate sequence");
@@ -95,6 +99,7 @@ void rules() {
     check(m.result(1, "disconnect").find(" disconnect 0 0 ") != string::npos, "Aborted winner");
     m = match();
     check(m.result(1, "timeout").find(" timeout 0 1 ") != string::npos, "Draw");
+    // Проверяем последнюю миллисекунду игры и сам момент окончания раунда.
     check(!m.ended(m.started + chrono::milliseconds(59999)) &&
               m.ended(m.started + chrono::milliseconds(60000)),
           "Deadline");

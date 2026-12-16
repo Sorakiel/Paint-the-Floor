@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
         check(accounts.authenticate("Alice", "password123", true), "register");
         check(!accounts.authenticate("Alice", "password123", true), "duplicate register");
         check(!accounts.authenticate("Alice", "incorrect", false), "wrong password");
+        // Заново читаем аккаунты с диска, чтобы проверить вход после перезапуска.
         storage::Accounts restart(db, path + ".accounts");
         check(restart.authenticate("Alice", "password123", false), "login after restart");
         auto plain = db.read(path + ".accounts");
@@ -34,6 +35,8 @@ int main(int argc, char **argv) {
                 return restart.authenticate(n, p, signup);
             });
         auto send = [&](int id, const string &s) { lobby.message(id, s, now); };
+        // Только первое соединение помечаем как защищённое. Здесь проверяем
+        // правила входа в Lobby, а само TLS-соединение проверяет network_bonuses.py.
         for (int id = 1; id <= 4; ++id)
             lobby.connect(id, id == 1);
         send(1, "LOGIN 1 Alice password123");
@@ -45,6 +48,8 @@ int main(int argc, char **argv) {
         send(4, "HELLO 1 Outside");
         send(1, "CREATE_ROOM");
         send(2, "JOIN_ROOM 1");
+        // Четвёртый клиент остаётся в лобби. По размеру его очереди проверяем,
+        // что сообщение из комнаты ему не пришло.
         auto outside = messages[4].size();
         send(1, "CHAT 1 hello");
         check(messages[2].back() == "CHAT 1 \"Alice\" \"hello\"", "room chat");
