@@ -136,8 +136,8 @@ int run(const char *port, const char *address, const string &scores_file, int du
                     FD_SET(peer.socket, &writes);
             }
             timeval wait{0, 10000};
-            // Winsock не использует первый аргумент select.
-            int result = select(0, &reads, &writes, nullptr, &wait);
+            // POSIX проверяет дескрипторы до FD_SETSIZE - 1, Winsock игнорирует границу.
+            int result = select(FD_SETSIZE, &reads, &writes, nullptr, &wait);
             if (result < 0) {
                 if (WSAGetLastError() == WSAEINTR) continue;
                 throw net::failure("select");
@@ -156,7 +156,7 @@ int run(const char *port, const char *address, const string &scores_file, int du
                             if (error == WSAEWOULDBLOCK || error == WSAEINTR) break;
                             throw net::failure("accept");
                         }
-                        if (peers.size() >= FD_SETSIZE - 3) {
+                        if (!net::selectable(socket) || peers.size() >= FD_SETSIZE - 3) {
                             closesocket(socket);
                             continue;
                         }
