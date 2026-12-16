@@ -55,7 +55,7 @@ class Datagrams {
         sodium_bin2hex(token, sizeof(token), bytes, sizeof(bytes));
         link.token = token;
         sockaddr_in peer{};
-        int size = sizeof(peer);
+        AddressLength size = sizeof(peer);
         if (getpeername(tcp, reinterpret_cast<sockaddr *>(&peer), &size))
             throw failure("getpeername");
         link.ip = peer.sin_addr.s_addr;
@@ -86,7 +86,7 @@ class Datagrams {
         for (int i = 0; i < 32; ++i) {
             char data[4096];
             sockaddr_in peer{};
-            int size = sizeof(peer);
+            AddressLength size = sizeof(peer);
             int n = recvfrom(socket_, data, sizeof(data), 0, reinterpret_cast<sockaddr *>(&peer),
                              &size);
             if (n < 0) break;
