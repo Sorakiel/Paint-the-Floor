@@ -7,6 +7,8 @@
 
 namespace client {
 
+// Строки, пришедшие по сети, уже закодированы в UTF-8. Явное декодирование
+// позволяет показать кириллицу независимо от системной кодовой страницы.
 sf::String displayText(const std::string& text) {
     return sf::String::fromUtf8(text.begin(), text.end());
 }
@@ -44,6 +46,8 @@ int lastRoomPage(const Session& s) {
     return s.rooms.empty() ? 0 : (static_cast<int>(s.rooms.size()) - 1) / roomsPerPage;
 }
 
+// Набор кнопок вычисляется из текущего состояния. Этим же списком пользуются
+// отрисовка и обработка ввода, поэтому у кнопки одна область и один признак доступности.
 std::vector<Button> buttons(const ViewState& v, const Session& s) {
     using A = Action;
     const Button back{{44, 466, 155, 39}, L"Назад", A::Back};
@@ -129,6 +133,8 @@ void box(sf::RenderTarget& target, sf::FloatRect r, sf::Color color) {
     target.draw(shape);
 }
 
+// Ограничиваем подпись по реальной ширине глифов. Обрезается только отображаемая
+// копия, а исходное имя или сообщение в сеансе остаётся целиком.
 void label(sf::RenderTarget& target, const sf::Font& font, const sf::String& value, float x, float y,
            unsigned size, sf::Color color = ink, bool bold = false, float maxWidth = 0) {
     sf::Text text(value, font, size);
@@ -157,6 +163,8 @@ void token(sf::RenderTarget& target, float x, float y, float step, sf::Color col
     target.draw(shape);
 }
 
+// Каждая клетка занимает четыре вершины одного массива. Остаток от деления индекса
+// на ширину даёт столбец, целая часть даёт строку. Фишки рисуем поверх клеток.
 void board(sf::RenderTarget& target, float x, float y, float step, const Match& m) {
     sf::VertexArray cells(sf::Quads, 4 * cellCount);
     for (int i = 0; i < cellCount; ++i) {
@@ -190,6 +198,8 @@ const Match& exampleBoard() {
     return example;
 }
 
+// У длинного значения в поле ввода оставляем видимым конец строки. Пользователь
+// видит последние введённые символы, даже когда строка шире рамки.
 void field(sf::RenderTarget& target, const sf::Font& font, const ViewState& v, int index, const wchar_t* name,
            sf::String value, const wchar_t* hint = L"") {
     const auto r = fieldBounds(v.screen, index);
@@ -266,6 +276,8 @@ void roomScreen(sf::RenderTarget& t, const sf::Font& f, const Session& s) {
     }
 }
 
+// Для игрока и наблюдателя карта одна и та же. Меняются подписи и подсказки,
+// а запрет отправлять движение проверяется также в Session и на сервере.
 void matchScreen(sf::RenderTarget& t, const sf::Font& f, const Match& m, int ownId, int room, bool watch) {
     label(t, f, watch ? L"Режим зрителя" : L"Матч", 44, 86, 39, ink, true);
     label(t, f, L"Комната № " + std::to_wstring(room), 588, 100, 16, muted);
@@ -288,6 +300,8 @@ void matchScreen(sf::RenderTarget& t, const sf::Font& f, const Match& m, int own
     label(t, f, watch ? L"Управление отключено" : L"Отпустите клавишу для остановки", 588, 391, 15, muted);
 }
 
+// winner содержит ID победителя. Для зрителя ищем имя по ID, для игрока
+// сравниваем с собственным ID. При досрочном выходе показываем причину прерывания.
 void resultScreen(sf::RenderTarget& t, const sf::Font& f, const Session& s) {
     const auto& m = s.match;
     label(t, f, L"Результат", 44, 86, 40, ink, true);
@@ -344,6 +358,8 @@ void scoresScreen(sf::RenderTarget& t, const sf::Font& f, const Session& s) {
     }
 }
 
+// У лобби и комнаты раздельные истории. Черновик хранится в форме до отправки,
+// а в историю текст попадает из сообщения CHAT, которое прислал сервер.
 void chatScreen(sf::RenderTarget& t, const sf::Font& f, const ViewState& v, const Session& s) {
     const bool room = s.phase == Phase::Room;
     label(t, f, room ? L"Чат комнаты" : L"Чат лобби", 44, 84, 39, ink, true);
@@ -403,6 +419,8 @@ void account(sf::RenderTarget& t, const sf::Font& f, const ViewState& v) {
 
 } // namespace
 
+// Сначала выводим содержимое страницы, затем элементы управления и уведомления.
+// На отрисовку переданы константные ссылки. Сетевые данные изменяет сеанс.
 void drawScreen(sf::RenderWindow& w, const sf::Font& f, const ViewState& v, const Session& s) {
     w.clear(paper);
     box(w, {44, 25, 10, 10}, accent);
