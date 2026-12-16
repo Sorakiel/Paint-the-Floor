@@ -10,6 +10,8 @@
 namespace client {
 namespace {
 
+// Лимит протокола задан в байтах UTF-8. Кириллическая буква может занимать
+// несколько байтов, поэтому длина строки здесь отличается от длины в поле SFML.
 bool validNickname(const std::string& name) {
     return !name.empty() && name.size() <= 24 &&
            std::none_of(name.begin(), name.end(), [](unsigned char ch) {
@@ -17,6 +19,8 @@ bool validNickname(const std::string& name) {
            });
 }
 
+// Проверяем и код ошибки, и позицию конца разбора. Например, у «54000abc»
+// числовое начало корректно, но целиком такая строка портом быть не может.
 bool decimal(const std::string& text, int& value) {
     if (text.empty() || text.front() < '0' || text.front() > '9') return false;
     const auto end = text.data() + text.size();
@@ -36,6 +40,8 @@ Endpoint parseEndpoint(const std::string& host, const std::string& port) {
     return {host, static_cast<std::uint16_t>(number)};
 }
 
+// quoted сохраняет пробелы в нике и экранирует кавычки и обратные косые черты.
+// Единица после HELLO обозначает версию протокола.
 std::string makeHello(const std::string& nickname) {
     if (!validNickname(nickname))
         throw std::invalid_argument("Ник должен занимать от 1 до 24 байт UTF-8.");
@@ -44,6 +50,8 @@ std::string makeHello(const std::string& nickname) {
     return message.str();
 }
 
+// Первый ответ определяет исход подключения. Сохранять ID игрока можно только
+// после проверки версии, формата ID и отсутствия лишних полей.
 int readWelcome(const std::string& body) {
     std::istringstream input(body);
     std::string type, version, playerId;

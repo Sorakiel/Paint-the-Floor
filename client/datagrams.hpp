@@ -11,6 +11,8 @@ namespace client {
 class Datagrams {
   public:
     Datagrams() = default;
+    // Дескриптор закрывает владелец. Копия объекта с тем же SOCKET могла бы
+    // закрыть канал, которым ещё пользуется оригинал.
     Datagrams(const Datagrams&) = delete;
     Datagrams& operator=(const Datagrams&) = delete;
     ~Datagrams() { reset(); }
@@ -19,7 +21,11 @@ class Datagrams {
     bool sendInput(const std::string& body, wire::Outbox& tcp);
     std::optional<std::string> poll(wire::Outbox& tcp);
     bool active() const { return active_; }
+    // Чтение флага одновременно сбрасывает его. Одна потеря канала должна
+    // вызвать один запрос снимка, даже если окно опрашивает сеть каждый кадр.
     bool needsSnapshot() { return std::exchange(resync_, false); }
+    // Таймер продлевает принятая дельта. Пакеты с чужим токеном и дубликаты
+    // не должны создавать впечатление, что карта обновляется.
     void acceptedTick() { deadline_ = Clock::now() + std::chrono::seconds(1); }
     bool failed() const { return failed_; }
 

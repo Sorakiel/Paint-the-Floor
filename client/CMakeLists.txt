@@ -1,3 +1,5 @@
+# Сначала ищем готовый пакет в отдельном каталоге CMake. Если он подошёл,
+# цели sfml-* уже существуют и скачивать исходники повторно не нужно.
 add_subdirectory(cmake/installed-sfml)
 if(NOT TARGET sfml-graphics)
     include(FetchContent)
@@ -5,6 +7,7 @@ if(NOT TARGET sfml-graphics)
         cmake_policy(SET CMP0135 NEW)
     endif()
 
+    # Сеть реализована через Winsock. Из SFML нужны окно, графика и системные типы.
     set(SFML_BUILD_AUDIO OFF)
     set(SFML_BUILD_NETWORK OFF)
     if(SFML_STATIC_LIBRARIES)
@@ -22,6 +25,8 @@ if(NOT TARGET sfml-graphics)
     FetchContent_MakeAvailable(sfml)
 endif()
 
+# Логика сеанса и заглушка собираются отдельно от окна и сокетов.
+# Поэтому те же классы можно проверить в консольном тесте без графического контекста.
 add_library(paint_client_session STATIC connection.cpp session.cpp mock_transport.cpp)
 target_include_directories(paint_client_session PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(paint_client_session PUBLIC cxx_std_17)
@@ -33,6 +38,8 @@ add_executable(paint_client main.cpp screens.cpp network.cpp tls.cpp datagrams.c
 target_link_libraries(paint_client PRIVATE paint_client_session paint_socket MbedTLS::mbedtls sfml-graphics sfml-window sfml-system)
 set_target_properties(paint_client PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
+# При динамической сборке Windows ищет DLL в том числе рядом с exe.
+# Выражения TARGET_FILE учитывают выбранную конфигурацию Debug или Release.
 get_target_property(sfml_window_type sfml-window TYPE)
 if(WIN32 AND sfml_window_type STREQUAL "SHARED_LIBRARY")
     add_custom_command(TARGET paint_client POST_BUILD
@@ -42,6 +49,7 @@ if(WIN32 AND sfml_window_type STREQUAL "SHARED_LIBRARY")
         VERBATIM)
 endif()
 
+# CTest передаёт программе путь к общим примерам протокола как первый аргумент.
 if(BUILD_TESTING)
     add_executable(paint_client_scenarios ../tests/client_scenarios.cpp)
     target_link_libraries(paint_client_scenarios PRIVATE paint_client_session)

@@ -3,6 +3,8 @@
 #include <memory>
 
 namespace client {
+// Реализация Transport для игры по сети. Окно периодически вызывает poll(),
+// который продвигает подключение и возвращает максимум одно готовое сообщение.
 class Network final : public Transport {
   public:
     Network();
@@ -19,6 +21,8 @@ class Network final : public Transport {
     std::string status() const override;
 
   private:
+    // Link объединяет ресурсы одного подключения. Его определение скрыто в .cpp,
+    // поэтому пользователям Network не нужны заголовки Winsock и Mbed TLS.
     struct Link;
     std::unique_ptr<Link> link_;
     void start(const Endpoint&, bool secure);
