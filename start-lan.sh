@@ -33,9 +33,13 @@ basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature
 extendedKeyUsage = serverAuth
 CONFIG
-    openssl req -new -x509 -sha256 -days 365 -nodes -newkey ec \
+    if ! openssl req -new -x509 -sha256 -days 365 -nodes -newkey ec \
         -pkeyopt ec_paramgen_curve:prime256v1 -config "$tmp/request.cnf" \
-        -keyout "$tmp/server.key" -out "$tmp/server.pem"
+        -keyout "$tmp/server.key" -out "$tmp/server.pem" 2>"$tmp/openssl.log"; then
+        cat "$tmp/openssl.log" >&2
+        exit 1
+    fi
+    unlink "$tmp/openssl.log"
     mv -n "$tmp/server.key" "$PAINT_TLS_KEY"
     mv -n "$tmp/server.pem" "$PAINT_TLS_CERT"
     unlink "$tmp/request.cnf"
@@ -45,14 +49,19 @@ if [[ ! -s "$PAINT_TLS_KEY" || ! -s "$PAINT_TLS_CERT" ]]; then
     echo "Неполная пара сертификата и ключа в $dir" >&2
     exit 1
 fi
-echo "Адреса Mac для клиентов:"
-echo "$ips"
-if cmp -s "$PAINT_TLS_CERT" client/paint-lan.pem; then
-    echo "Сертификат совпадает с client/paint-lan.pem."
-else
+if ! openssl x509 -in "$PAINT_TLS_CERT" -checkend 0 -noout >/dev/null; then
+    echo "Сертификат сервера недействителен или просрочен." >&2
+    exit 1
+fi
+if ! cmp -s "$PAINT_TLS_CERT" client/paint-lan.pem; then
     echo "Обновите client/paint-lan.pem в Git из $PAINT_TLS_CERT и пересоберите клиенты." >&2
 fi
-openssl x509 -in "$PAINT_TLS_CERT" -checkend 0 -noout
-shasum -a 256 "$PAINT_TLS_CERT"
 if [[ ${1:-} == --cert-only ]]; then exit 0; fi
-exec ./out/server/paint_server "$@"
+
+# Клиент сам выбирает порт TLS для регистрации.
+if [[ ${2:-0.0.0.0} != 0.0.0.0 ]]; then
+    ips=$2
+fi
+for ip in $ips; do echo "$ip:${1:-54000}"; done
+# Стандартная строка сервера содержит адрес привязки и путь к базе.
+exec ./out/server/paint_server "$@" >/dev/null
