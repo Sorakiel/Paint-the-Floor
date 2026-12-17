@@ -38,6 +38,14 @@ add_executable(paint_client main.cpp screens.cpp network.cpp tls.cpp datagrams.c
 target_link_libraries(paint_client PRIVATE paint_client_session paint_socket MbedTLS::mbedtls sfml-graphics sfml-window sfml-system)
 set_target_properties(paint_client PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
+# Обновляем и при сборке без перелинковки, если изменился только сертификат.
+add_custom_target(paint_client_certificate
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:paint_client>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/paint-lan.pem" "$<TARGET_FILE_DIR:paint_client>/paint-lan.pem"
+    VERBATIM)
+add_dependencies(paint_client paint_client_certificate)
+
 # При динамической сборке Windows ищет DLL в том числе рядом с exe.
 # Выражения TARGET_FILE учитывают выбранную конфигурацию Debug или Release.
 get_target_property(sfml_window_type sfml-window TYPE)

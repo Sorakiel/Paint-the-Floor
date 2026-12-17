@@ -1,5 +1,11 @@
 #include "tls.hpp"
 #include <cstdlib>
+#ifdef _WIN32
+#include <windows.h>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#endif
 
 namespace client {
 namespace {
@@ -57,12 +63,27 @@ Tls::~Tls() {
     mbedtls_entropy_free(&entropy_);
 }
 
-// Файл доверия задаётся через PAINT_CA_FILE либо берётся из рабочей папки.
-// Проверка цепочки сертификатов и проверка имени хоста решают разные задачи.
+// Явный путь имеет приоритет. Локальный сервер создаёт собственную пару
+// в рабочей папке, а сертификат Mac поставляется рядом с клиентом.
 void Tls::setup(SOCKET& socket, const std::string& host) {
     const char* file = std::getenv("PAINT_CA_FILE");
-    if (mbedtls_x509_crt_parse_file(&trust_, file ? file : "paint-ca.pem") != 0)
-        throw std::runtime_error("Не удалось прочитать сертификат. Запустите сервер и клиент из одной папки.");
+#ifdef _WIN32
+    if ((!file || !*file) && host != "localhost" && host != "127.0.0.1") {
+        std::wstring path(32768, L'\0');
+        const DWORD size = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (!size || size >= path.size())
+            throw std::runtime_error("Не удалось определить папку клиента.");
+        path.resize(size);
+        // Читаем через широкий путь, в том числе из папок с кириллицей.
+        std::ifstream input(std::filesystem::path(path).parent_path() / L"paint-lan.pem", std::ios::binary);
+        const std::string pem(std::istreambuf_iterator<char>{input}, {});
+        if (pem.empty() || mbedtls_x509_crt_parse(&trust_,
+                reinterpret_cast<const unsigned char*>(pem.c_str()), pem.size() + 1) != 0)
+            throw std::runtime_error("Проверьте paint-lan.pem рядом с paint_client.exe.");
+    } else
+#endif
+    if (mbedtls_x509_crt_parse_file(&trust_, file && *file ? file : "paint-ca.pem") != 0)
+        throw std::runtime_error("Проверьте PAINT_CA_FILE или локальный файл paint-ca.pem.");
     if (mbedtls_ctr_drbg_seed(&random_, mbedtls_entropy_func, &entropy_, nullptr, 0) ||
         mbedtls_ssl_config_defaults(&config_, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
                                     MBEDTLS_SSL_PRESET_DEFAULT))

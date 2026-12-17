@@ -7,3 +7,4 @@ scores.txt
 *.db.bak
 *.key
 *.pem
+!/client/paint-lan.pem
